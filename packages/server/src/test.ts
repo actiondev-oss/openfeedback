@@ -268,3 +268,65 @@ test("Agent-native multi-tenant auto-setup via /mcp/onboarding with AgentHandoff
   assert.equal(healthAfterJson.result.structuredContent.feedbackCount, 1);
   assert.equal(healthAfterJson.result.structuredContent.handoff.state, "VERIFIED");
 });
+
+test("Forensic telemetry (networkTraces + breadcrumbs + computedStyles) is scrubbed and exposed in get_cluster_context", async () => {
+  const app = createOpenFeedbackApp();
+
+  const res = await app.request("/v1/feedback", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      summary: "Botão sumiu no mobile após erro 502",
+      category: "bug",
+      severity: "critical",
+      routeOrFeature: "/checkout",
+      domAnchor: {
+        cssSelector: "#btn-pay",
+        boundingBox: { x: 12, y: 640, width: 320, height: 44 },
+        computedStyles: { display: "flex", position: "fixed", overflow: "hidden" },
+      },
+      networkTraces: [
+        {
+          method: "POST",
+          urlPath: "/api/checkout?api_key=secret_token_123",
+          status: 502,
+          durationMs: 4210,
+          failed: true,
+          timestamp: new Date().toISOString(),
+        },
+      ],
+      breadcrumbs: [
+        { type: "click", target: "#btn-pay", route: "/checkout?promo=vip", timestamp: new Date().toISOString() },
+      ],
+    }),
+  });
+  assert.equal(res.status, 201);
+  const { clusterId } = (await res.json()) as { clusterId: string };
+
+  const ctxRes = await app.request("/mcp", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 20,
+      method: "tools/call",
+      params: { name: "get_cluster_context", arguments: { clusterId } },
+    }),
+  });
+  const ctxJson = (await ctxRes.json()) as {
+    result: {
+      structuredContent: {
+        untrustedUserReports: Array<{
+          networkTraces?: Array<{ urlPath: string; status: number }>;
+          breadcrumbs?: Array<{ route?: string }>;
+          domAnchor?: { computedStyles?: { position?: string } };
+        }>;
+      };
+    };
+  };
+  const report = ctxJson.result.structuredContent.untrustedUserReports[0];
+  assert.equal(report.networkTraces?.[0].urlPath, "/api/checkout");
+  assert.equal(report.networkTraces?.[0].status, 502);
+  assert.equal(report.breadcrumbs?.[0].route, "/checkout");
+  assert.equal(report.domAnchor?.computedStyles?.position, "fixed");
+});

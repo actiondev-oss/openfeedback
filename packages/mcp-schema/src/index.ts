@@ -36,12 +36,46 @@ export const DomAnchorSchema = z.object({
   textExcerpt: z.string().max(240).optional(),
   urlPath: z.string().max(500).optional(),
   viewport: z.string().max(40).optional(),
+  boundingBox: z
+    .object({
+      x: z.number(),
+      y: z.number(),
+      width: z.number(),
+      height: z.number(),
+    })
+    .optional(),
+  computedStyles: z
+    .object({
+      display: z.string().max(40).optional(),
+      position: z.string().max(40).optional(),
+      visibility: z.string().max(40).optional(),
+      opacity: z.string().max(20).optional(),
+      zIndex: z.string().max(20).optional(),
+      overflow: z.string().max(40).optional(),
+    })
+    .optional(),
 });
 
 export const ConsoleErrorSchema = z.object({
   message: z.string().max(500),
   source: z.string().max(300).optional(),
   timestamp: z.string().optional(),
+});
+
+export const NetworkTraceSchema = z.object({
+  method: z.string().max(12),
+  urlPath: z.string().max(300),
+  status: z.number().int().min(0).max(599),
+  durationMs: z.number().int().min(0).max(600000),
+  failed: z.boolean(),
+  timestamp: z.string(),
+});
+
+export const BreadcrumbSchema = z.object({
+  type: z.enum(["click", "navigation", "visibility"]),
+  target: z.string().max(200).optional(),
+  route: z.string().max(300).optional(),
+  timestamp: z.string(),
 });
 
 // Tool 1: submit_feedback (Bidirectional MCP Ingestion)
@@ -53,6 +87,8 @@ export const SubmitFeedbackInputSchema = z.object({
   routeOrFeature: z.string().max(200).optional().describe("Normalized route or feature area (e.g. /checkout, whatsapp-login)"),
   domAnchor: DomAnchorSchema.optional(),
   consoleErrors: z.array(ConsoleErrorSchema).max(10).optional(),
+  networkTraces: z.array(NetworkTraceSchema).max(15).optional(),
+  breadcrumbs: z.array(BreadcrumbSchema).max(20).optional(),
   userRefHash: z.string().max(128).optional().describe("Pseudonymized external user reference for loop closure"),
   optInFollowup: z.boolean().default(false).describe("Explicit LGPD opt-in for follow-up notification"),
   followupChannel: z.enum(["whatsapp", "email", "none"]).default("none"),
@@ -112,6 +148,8 @@ export interface StoredFeedbackItem {
   routeOrFeature: string;
   domAnchor?: z.infer<typeof DomAnchorSchema>;
   consoleErrors?: Array<z.infer<typeof ConsoleErrorSchema>>;
+  networkTraces?: Array<z.infer<typeof NetworkTraceSchema>>;
+  breadcrumbs?: Array<z.infer<typeof BreadcrumbSchema>>;
   userRefHash?: string;
   optInFollowup: boolean;
   followupChannel: "whatsapp" | "email" | "none";

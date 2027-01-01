@@ -93,6 +93,16 @@ export class MemoryStorageAdapter implements StorageAdapter {
       message: scrubPii(err.message).text,
     }));
 
+    const networkTraces = input.networkTraces?.map((trace) => ({
+      ...trace,
+      urlPath: sanitizeUrlPath(trace.urlPath) ?? "/",
+    }));
+
+    const breadcrumbs = input.breadcrumbs?.map((crumb) => ({
+      ...crumb,
+      route: sanitizeUrlPath(crumb.route),
+    }));
+
     const fingerprint = buildFingerprint(
       scope,
       routeOrFeature,
@@ -164,6 +174,8 @@ export class MemoryStorageAdapter implements StorageAdapter {
       routeOrFeature,
       domAnchor,
       consoleErrors,
+      networkTraces,
+      breadcrumbs,
       userRefHash: input.userRefHash,
       optInFollowup: input.optInFollowup,
       followupChannel: input.followupChannel,

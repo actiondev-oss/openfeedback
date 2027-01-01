@@ -1,9 +1,21 @@
+import { ForensicRingBuffer } from "./forensics.js";
+export * from "./forensics.js";
+
 export interface OpenFeedbackDomAnchor {
   cssSelector?: string;
   xpath?: string;
   textExcerpt?: string;
   urlPath?: string;
   viewport?: string;
+  boundingBox?: { x: number; y: number; width: number; height: number };
+  computedStyles?: {
+    display?: string;
+    position?: string;
+    visibility?: string;
+    opacity?: string;
+    zIndex?: string;
+    overflow?: string;
+  };
 }
 
 const MASK_ATTR = "data-feedback-mask";
@@ -55,27 +67,19 @@ export class OpenFeedbackWidget extends HTMLElement {
   private isOpen = false;
   private picking = false;
   private anchor: OpenFeedbackDomAnchor | undefined;
-  private recentErrors: Array<{ message: string; timestamp: string }> = [];
+  private forensics: ForensicRingBuffer;
 
   constructor() {
     super();
     this.root = this.attachShadow({ mode: "open" });
-    this.captureConsoleErrors();
+    this.forensics = new ForensicRingBuffer(
+      this.getAttribute("endpoint") ?? "http://localhost:8787/v1/feedback"
+    );
   }
 
   connectedCallback() {
+    this.forensics.install();
     this.render();
-  }
-
-  private captureConsoleErrors() {
-    if (typeof window === "undefined") return;
-    window.addEventListener("error", (ev) => {
-      this.recentErrors.push({
-        message: String(ev.message ?? "Unknown error").slice(0, 300),
-        timestamp: new Date().toISOString(),
-      });
-      if (this.recentErrors.length > 5) this.recentErrors.shift();
-    });
   }
 
   private startElementPicker() {
@@ -89,6 +93,8 @@ export class OpenFeedbackWidget extends HTMLElement {
       const target = ev.target as Element | null;
       if (target && !this.contains(target)) {
         const sensitive = isSensitiveElement(target);
+        const rect = target.getBoundingClientRect();
+        const cs = window.getComputedStyle(target);
         this.anchor = {
           cssSelector: getCssSelector(target),
           xpath: getXPath(target),
@@ -97,6 +103,20 @@ export class OpenFeedbackWidget extends HTMLElement {
             : (target.textContent ?? "").trim().slice(0, 120),
           urlPath: window.location.pathname,
           viewport: `${window.innerWidth}x${window.innerHeight}`,
+          boundingBox: {
+            x: Math.round(rect.x),
+            y: Math.round(rect.y),
+            width: Math.round(rect.width),
+            height: Math.round(rect.height),
+          },
+          computedStyles: {
+            display: cs.display,
+            position: cs.position,
+            visibility: cs.visibility,
+            opacity: cs.opacity,
+            zIndex: cs.zIndex,
+            overflow: cs.overflow,
+          },
         };
       }
       this.picking = false;
@@ -111,10 +131,12 @@ export class OpenFeedbackWidget extends HTMLElement {
   private async submit(form: HTMLFormElement) {
     const endpoint =
       this.getAttribute("endpoint") ?? "http://localhost:8787/v1/feedback";
+    const projectKey = this.getAttribute("project-key");
     const data = new FormData(form);
     const summary = String(data.get("summary") ?? "").trim();
     if (summary.length < 3) return;
 
+    const snap = this.forensics.snapshot();
     const payload = {
       summary,
       category: String(data.get("category") ?? "ux_friction"),
@@ -125,7 +147,9 @@ export class OpenFeedbackWidget extends HTMLElement {
         urlPath: window.location.pathname,
         viewport: `${window.innerWidth}x${window.innerHeight}`,
       },
-      consoleErrors: this.recentErrors,
+      consoleErrors: snap.consoleErrors,
+      networkTraces: snap.networkTraces,
+      breadcrumbs: snap.breadcrumbs,
       optInFollowup: data.get("optIn") === "on",
       followupChannel: data.get("optIn") === "on" ? "whatsapp" : "none",
     };
@@ -134,9 +158,11 @@ export class OpenFeedbackWidget extends HTMLElement {
     if (statusEl) statusEl.textContent = "Enviando...";
 
     try {
+      const headers: Record<string, string> = { "Content-Type": "application/json" };
+      if (projectKey) headers["X-OpenFeedback-Key"] = projectKey;
       const res = await fetch(endpoint, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: JSON.stringify(payload),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
