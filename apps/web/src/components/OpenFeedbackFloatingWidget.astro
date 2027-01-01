@@ -251,22 +251,30 @@
   /* Right-Side Drawer Backdrop */
   .of-backdrop {
     position: fixed;
-    inset: 0;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    height: 100dvh;
     z-index: 9500;
-    background: rgba(11, 10, 14, 0.68);
+    background: rgba(11, 10, 14, 0.72);
     display: flex;
     justify-content: flex-end;
+    overscroll-behavior: contain;
   }
   .of-drawer {
     width: 100%;
     max-width: 430px;
-    height: 100dvh;
+    height: 100%;
+    max-height: 100dvh;
     background: #141219;
     color: #F5F2F7;
     border-left: 2px solid #FF1476;
     display: flex;
     flex-direction: column;
     box-shadow: -8px 0 0 #3D0522;
+    overflow: hidden;
   }
   .of-label-row {
     display: flex;
@@ -300,24 +308,38 @@
   @media (max-width: 640px) {
     .of-backdrop {
       align-items: flex-end;
+      justify-content: stretch;
     }
     .of-drawer {
-      max-width: 100vw;
-      height: 92dvh;
+      width: 100%;
+      max-width: 100%;
+      height: 88dvh;
+      max-height: 88dvh;
       border-left: none;
       border-top: 2px solid #FF1476;
       box-shadow: 0 -6px 0 #3D0522;
     }
-    .of-drawer-header,
+    .of-drawer-header {
+      padding: 14px 16px;
+    }
+    .of-drawer-title {
+      font-size: 15px;
+    }
     .of-drawer-scroll {
-      padding: 16px;
+      padding: 14px 16px;
+    }
+    .of-textarea {
+      font-size: 16px;
+    }
+    .of-dropzone {
+      padding: 16px 12px;
     }
     .of-drawer-footer {
-      padding: 14px 16px calc(14px + env(safe-area-inset-bottom, 0px));
+      padding: 12px 16px calc(16px + env(safe-area-inset-bottom, 0px));
     }
     .of-fab {
       right: 14px;
-      bottom: 14px;
+      bottom: calc(14px + env(safe-area-inset-bottom, 0px));
       padding: 10px 12px;
       font-size: 11px;
     }
@@ -737,6 +759,7 @@
     backdrop.hidden = false;
     formView.hidden = false;
     successView.hidden = true;
+    document.body.style.overflow = "hidden";
     showError(null);
     setTimeout(() => descEl?.focus(), 40);
   }
@@ -744,7 +767,16 @@
   function closeModal() {
     stopVoice();
     if (backdrop) backdrop.hidden = true;
+    document.body.style.overflow = "";
     stopPicker();
+  }
+
+  // Hide screen-capture button on mobile browsers that don't support getDisplayMedia
+  if (
+    captureBtn &&
+    (!navigator.mediaDevices || typeof navigator.mediaDevices.getDisplayMedia !== "function")
+  ) {
+    captureBtn.hidden = true;
   }
 
   // Native Web Speech API (Speech-to-Text) — only shown if browser supports it

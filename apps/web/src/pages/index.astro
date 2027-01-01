@@ -68,48 +68,50 @@ import BaseLayout from "../layouts/BaseLayout.astro";
       5 ferramentas com escopos OAuth 2.1 distintos e menor privilégio.
     </p>
 
-    <table>
-      <thead>
-        <tr>
-          <th>Tool</th>
-          <th>Direção</th>
-          <th>Consumidor Principal</th>
-          <th>Garantia de Segurança</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr>
-          <td><code>submit_feedback</code></td>
-          <td><span class="tag pink">WRITE</span></td>
-          <td>Meta Muse (WhatsApp), Claude, ChatGPT, IDEs</td>
-          <td>PII Scrubbing determinístico + TTL LGPD (30–90d)</td>
-        </tr>
-        <tr>
-          <td><code>list_friction_clusters</code></td>
-          <td><span class="tag">READ</span></td>
-          <td>Meta Muse (Gestor), PMs</td>
-          <td><strong>Estritamente anonimizado</strong> — zero PII enviado à Meta</td>
-        </tr>
-        <tr>
-          <td><code>get_cluster_context</code></td>
-          <td><span class="tag">READ</span></td>
-          <td>Qualquer agente de código (Antigravity, Claude Code, Codex, Cursor, Windsurf, Copilot, Gemini CLI)</td>
-          <td>Separação explícita OWASP MCP06 (telemetria vs. texto externo)</td>
-        </tr>
-        <tr>
-          <td><code>draft_loop_closure</code></td>
-          <td><span class="tag ok">DRAFT</span></td>
-          <td>Meta Muse, Suporte, PMs</td>
-          <td>Apenas rascunho + checagem janela 24h WhatsApp. <strong>Nunca dispara sozinho.</strong></td>
-        </tr>
-        <tr>
-          <td><code>update_cluster_status</code></td>
-          <td><span class="tag pink">WRITE</span></td>
-          <td>Antigravity, Engenharia</td>
-          <td>Vincula PR/commit e atualiza status do ciclo</td>
-        </tr>
-      </tbody>
-    </table>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Tool</th>
+            <th>Direção</th>
+            <th>Consumidor Principal</th>
+            <th>Garantia de Segurança</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>submit_feedback</code></td>
+            <td><span class="tag pink">WRITE</span></td>
+            <td>Meta Muse (WhatsApp), Claude, ChatGPT, IDEs</td>
+            <td>PII Scrubbing determinístico + TTL LGPD (30–90d)</td>
+          </tr>
+          <tr>
+            <td><code>list_friction_clusters</code></td>
+            <td><span class="tag">READ</span></td>
+            <td>Meta Muse (Gestor), PMs</td>
+            <td><strong>Estritamente anonimizado</strong> — zero PII enviado à Meta</td>
+          </tr>
+          <tr>
+            <td><code>get_cluster_context</code></td>
+            <td><span class="tag">READ</span></td>
+            <td>Qualquer agente de código (Antigravity, Claude Code, Codex, Cursor, Windsurf, Copilot, Gemini CLI)</td>
+            <td>Separação explícita OWASP MCP06 (telemetria vs. texto externo)</td>
+          </tr>
+          <tr>
+            <td><code>draft_loop_closure</code></td>
+            <td><span class="tag ok">DRAFT</span></td>
+            <td>Meta Muse, Suporte, PMs</td>
+            <td>Apenas rascunho + checagem janela 24h WhatsApp. <strong>Nunca dispara sozinho.</strong></td>
+          </tr>
+          <tr>
+            <td><code>update_cluster_status</code></td>
+            <td><span class="tag pink">WRITE</span></td>
+            <td>Antigravity, Engenharia</td>
+            <td>Vincula PR/commit e atualiza status do ciclo</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
   </section>
 
   <!-- Benchmark Comparison Table -->
