@@ -163,6 +163,8 @@ export async function handleMcpRequest(
                   sanitizedSummary: i.sanitizedSummary,
                   domAnchor: i.domAnchor,
                   consoleErrors: i.consoleErrors,
+                  networkTraces: i.networkTraces,
+                  breadcrumbs: i.breadcrumbs,
                 })),
               })
             );
