@@ -1,0 +1,24 @@
+{
+  "name": "@openfeedback/server",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "./dist/app.js",
+  "types": "./dist/app.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "dev": "tsx watch src/adapters/node.ts",
+    "start": "node dist/adapters/node.js",
+    "test": "node --test dist/test.js"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.14.1",
+    "@openfeedback/mcp-schema": "workspace:*",
+    "hono": "^4.7.10",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.10",
+    "tsx": "^4.19.3"
+  }
+}

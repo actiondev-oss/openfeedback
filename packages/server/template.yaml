@@ -1,0 +1,37 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: OpenFeedback Bidirectional MCP Server on AWS Lambda (HTTP API)
+
+Globals:
+  Function:
+    Runtime: nodejs22.x
+    Timeout: 15
+    MemorySize: 256
+    Environment:
+      Variables:
+        PUBLIC_BASE_URL: https://feedback.actiondev.com.br
+        RETENTION_DAYS: "60"
+        CORS_ORIGIN: "*"
+
+Resources:
+  OpenFeedbackFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: dist/
+      Handler: adapters/aws.handler
+      Events:
+        AnyRoute:
+          Type: HttpApi
+          Properties:
+            Path: /{proxy+}
+            Method: ANY
+        RootRoute:
+          Type: HttpApi
+          Properties:
+            Path: /
+            Method: ANY
+
+Outputs:
+  McpEndpoint:
+    Description: OpenFeedback MCP Streamable HTTP Endpoint
+    Value: !Sub "https://${ServerlessHttpApi}.execute-api.${AWS::Region}.amazonaws.com/mcp"

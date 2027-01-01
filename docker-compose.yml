@@ -1,0 +1,12 @@
+services:
+  openfeedback:
+    build: .
+    ports:
+      - "8787:8787"
+    environment:
+      PORT: "8787"
+      PUBLIC_BASE_URL: "http://localhost:8787"
+      RETENTION_DAYS: "60"
+      CORS_ORIGIN: "*"
+      # OPENFEEDBACK_API_TOKEN: "replace-with-secret-in-production"
+    restart: unless-stopped

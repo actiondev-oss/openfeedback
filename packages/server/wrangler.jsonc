@@ -1,0 +1,11 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "openfeedback-mcp",
+  "main": "src/adapters/cloudflare.ts",
+  "compatibility_date": "2026-12-01",
+  "vars": {
+    "PUBLIC_BASE_URL": "https://feedback.actiondev.com.br",
+    "RETENTION_DAYS": "60",
+    "CORS_ORIGIN": "*"
+  }
+}

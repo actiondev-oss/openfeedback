@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.wrangler/
+.vercel/
+.aws-sam/
+.env
+.env.local
+*.db
+*.sqlite
+*.log
+.DS_Store
