@@ -161,6 +161,8 @@ export async function handleMcpRequest(
                   channel: i.channel,
                   createdAt: i.createdAt,
                   sanitizedSummary: i.sanitizedSummary,
+                  injectionRiskScore: i.injectionRiskScore ?? 0,
+                  quarantined: i.quarantined ?? false,
                   domAnchor: i.domAnchor,
                   consoleErrors: i.consoleErrors,
                   networkTraces: i.networkTraces,

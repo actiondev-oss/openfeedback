@@ -5,6 +5,12 @@ import {
   SubmitFeedbackInputSchema,
   VerifyOnboardingInputSchema,
 } from "@openfeedback/mcp-schema";
+import {
+  OAuth21Service,
+  OAuthApproveSchema,
+  OAuthRegisterSchema,
+  OAuthTokenSchema,
+} from "./auth/oauth21.js";
 import { ConsoleEmailAdapter, type EmailAdapter } from "./email/adapter.js";
 import { handleMcpRequest, type JsonRpcRequest } from "./mcp/handler.js";
 import { handleOnboardingMcpRequest } from "./mcp/onboarding-handler.js";
@@ -39,6 +45,7 @@ export function createOpenFeedbackApp(config: OpenFeedbackAppConfig = {}) {
   );
   const oauthIssuer = (config.oauthIssuer ?? publicBaseUrl).replace(/\/+$/, "");
 
+  const oauth = new OAuth21Service();
   const onboarding = new OnboardingService({
     storage,
     email,
@@ -88,6 +95,59 @@ export function createOpenFeedbackApp(config: OpenFeedbackAppConfig = {}) {
       bearer_methods_supported: ["header"],
     })
   );
+
+  // RFC 8414 OAuth 2.1 Authorization Server Metadata (PKCE S256 + RFC 7591 DCR)
+  app.get("/.well-known/oauth-authorization-server", (c) =>
+    c.json(oauth.getMetadata(oauthIssuer))
+  );
+
+  app.post("/oauth/register", async (c) => {
+    try {
+      const parsed = OAuthRegisterSchema.parse(await c.req.json());
+      const client = oauth.registerClient(parsed);
+      return c.json(
+        {
+          client_id: client.clientId,
+          client_name: client.clientName,
+          redirect_uris: client.redirectUris,
+          token_endpoint_auth_method: "none",
+        },
+        201
+      );
+    } catch (e) {
+      return c.json(
+        { error: "invalid_client_metadata", details: e instanceof Error ? e.message : String(e) },
+        400
+      );
+    }
+  });
+
+  app.post("/oauth/authorize/approve", async (c) => {
+    try {
+      const parsed = OAuthApproveSchema.parse(await c.req.json());
+      const res = oauth.approveAuthorization(parsed);
+      return c.json(res, 200);
+    } catch (e) {
+      return c.json(
+        { error: "invalid_request", details: e instanceof Error ? e.message : String(e) },
+        400
+      );
+    }
+  });
+
+  app.post("/oauth/token", async (c) => {
+    try {
+      const body = await c.req.json();
+      const parsed = OAuthTokenSchema.parse(body);
+      const tokenRes = await oauth.exchangeToken(parsed);
+      return c.json(tokenRes, 200);
+    } catch (e) {
+      return c.json(
+        { error: "invalid_grant", error_description: e instanceof Error ? e.message : String(e) },
+        400
+      );
+    }
+  });
 
   // Symmetric REST Onboarding Endpoints (used by Web App /onboarding)
   app.post("/v1/onboarding/start", async (c) => {
@@ -186,9 +246,13 @@ export function createOpenFeedbackApp(config: OpenFeedbackAppConfig = {}) {
 
   // Operational Bidirectional MCP Stateless Streamable HTTP Endpoint
   app.post("/mcp", async (c) => {
+    const auth = c.req.header("Authorization") ?? "";
+    const bearer = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+
     if (config.apiBearerToken) {
-      const auth = c.req.header("Authorization") ?? "";
-      if (auth !== `Bearer ${config.apiBearerToken}`) {
+      const isStaticMatch = bearer === config.apiBearerToken;
+      const isOAuthMatch = bearer ? Boolean(oauth.verifyAccessToken(bearer)) : false;
+      if (!isStaticMatch && !isOAuthMatch) {
         c.header(
           "WWW-Authenticate",
           `Bearer resource_metadata="${publicBaseUrl}/.well-known/oauth-protected-resource"`
