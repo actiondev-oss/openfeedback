@@ -6,9 +6,13 @@
 [![MCP Spec](https://img.shields.io/badge/MCP-2026--07--28%20Stateless-18E2F5?style=flat-square)](https://modelcontextprotocol.io)
 [![Deploy Anywhere](https://img.shields.io/badge/Deploy-Cloudflare%20%7C%20Vercel%20%7C%20AWS%20%7C%20Docker%2FOpenShip-FF1476?style=flat-square)](#deploy-anywhere)
 
-Built by **[ActionDev Open Source](https://github.com/actiondev-oss)** (`actiondev.com.br`).
-
 ---
+
+## Foundation Docs
+
+- [`docs/thesis.md`](./docs/thesis.md) — Reference thesis with primary market data, Agentic Design Sprint foundations, MCP evolution, Meta Muse (WhatsApp), OWASP MCP06, and LGPD analysis.
+- [`docs/architecture.md`](./docs/architecture.md) — 3-layer architecture, bidirectional MCP tool contracts, security model, and multi-cloud strategy.
+- [`docs/roadmap.md`](./docs/roadmap.md) — Execution roadmap from MVP to full open-source launch.
 
 ## Why OpenFeedback?
 
