@@ -45,7 +45,23 @@
     <!-- Form View -->
     <div id="of-form-view" class="of-drawer-content">
       <div class="of-drawer-scroll">
-        <label class="of-field-label" for="of-desc">Descreva seu feedback</label>
+        <div class="of-label-row">
+          <label class="of-field-label" for="of-desc" style="margin-bottom:0;">Descreva seu feedback</label>
+          <button
+            id="of-btn-voice"
+            type="button"
+            class="of-voice-btn"
+            hidden
+            aria-pressed="false"
+            title="Ditar feedback por voz (Web Speech API)"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <rect x="9" y="2" width="6" height="12" rx="3" stroke="currentColor" stroke-width="2" />
+              <path d="M5 10V11C5 14.866 8.134 18 12 18C15.866 18 19 14.866 19 11V10M12 18V22M8 22H16" stroke="currentColor" stroke-width="2" />
+            </svg>
+            <span id="of-voice-label">Ditar</span>
+          </button>
+        </div>
         <textarea
           id="of-desc"
           class="of-textarea"
@@ -53,7 +69,8 @@
           placeholder="Diga o que motivou este feedback..."
         ></textarea>
         <p class="of-micro-note">
-          Não inclua informações confidenciais · PII (e-mail, CPF, telefone) é mascarado automaticamente.
+          Não inclua informações confidenciais · PII é mascarado automaticamente.<br />
+          <span style="color:#696178;">Enter envia · Shift+Enter quebra linha · ESC oculta</span>
         </p>
 
         <p class="of-section-copy">
@@ -243,13 +260,67 @@
   .of-drawer {
     width: 100%;
     max-width: 430px;
-    height: 100vh;
+    height: 100dvh;
     background: #141219;
     color: #F5F2F7;
     border-left: 2px solid #FF1476;
     display: flex;
     flex-direction: column;
     box-shadow: -8px 0 0 #3D0522;
+  }
+  .of-label-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 8px;
+  }
+  .of-voice-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: #1E1B26;
+    color: #18E2F5;
+    border: 1px solid #18E2F5;
+    padding: 5px 10px;
+    font-family: var(--f-mono);
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .of-voice-btn:hover {
+    background: #063B47;
+    color: #D6FCFF;
+  }
+  .of-voice-btn.is-listening {
+    background: #FF1476;
+    border-color: #FF5CA1;
+    color: #0B0A0E;
+  }
+  @media (max-width: 640px) {
+    .of-backdrop {
+      align-items: flex-end;
+    }
+    .of-drawer {
+      max-width: 100vw;
+      height: 92dvh;
+      border-left: none;
+      border-top: 2px solid #FF1476;
+      box-shadow: 0 -6px 0 #3D0522;
+    }
+    .of-drawer-header,
+    .of-drawer-scroll {
+      padding: 16px;
+    }
+    .of-drawer-footer {
+      padding: 14px 16px calc(14px + env(safe-area-inset-bottom, 0px));
+    }
+    .of-fab {
+      right: 14px;
+      bottom: 14px;
+      padding: 10px 12px;
+      font-size: 11px;
+    }
   }
   .of-drawer-strip {
     height: 3px;
@@ -617,6 +688,8 @@
   const pickBtn = document.getElementById("of-btn-pick");
   const dropzone = document.getElementById("of-dropzone");
   const fileInput = document.getElementById("of-file-input") as HTMLInputElement | null;
+  const voiceBtn = document.getElementById("of-btn-voice");
+  const voiceLabel = document.getElementById("of-voice-label");
 
   const pickBanner = document.getElementById("of-pick-banner");
   const pickCancel = document.getElementById("of-pick-cancel");
@@ -669,8 +742,100 @@
   }
 
   function closeModal() {
+    stopVoice();
     if (backdrop) backdrop.hidden = true;
     stopPicker();
+  }
+
+  // Native Web Speech API (Speech-to-Text) — only shown if browser supports it
+  type SpeechRecognitionLike = {
+    lang: string;
+    continuous: boolean;
+    interimResults: boolean;
+    onresult: ((ev: { resultIndex: number; results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }> }) => void) | null;
+    onerror: ((ev: { error?: string }) => void) | null;
+    onend: (() => void) | null;
+    start: () => void;
+    stop: () => void;
+  };
+  type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
+  const SpeechCtor = (
+    (window as unknown as { SpeechRecognition?: SpeechRecognitionCtor; webkitSpeechRecognition?: SpeechRecognitionCtor })
+      .SpeechRecognition ??
+    (window as unknown as { webkitSpeechRecognition?: SpeechRecognitionCtor }).webkitSpeechRecognition
+  );
+
+  let recognition: SpeechRecognitionLike | null = null;
+  let isListening = false;
+  let voicePrefix = "";
+
+  function updateVoiceUi(listening: boolean) {
+    isListening = listening;
+    voiceBtn?.classList.toggle("is-listening", listening);
+    voiceBtn?.setAttribute("aria-pressed", String(listening));
+    if (voiceLabel) voiceLabel.textContent = listening ? "Parar ditado" : "Ditar";
+  }
+
+  function stopVoice() {
+    if (recognition && isListening) {
+      try {
+        recognition.stop();
+      } catch {
+        // ignore
+      }
+    }
+    updateVoiceUi(false);
+  }
+
+  if (SpeechCtor && voiceBtn) {
+    voiceBtn.hidden = false;
+    voiceBtn.addEventListener("click", () => {
+      if (isListening) {
+        stopVoice();
+        return;
+      }
+      showError(null);
+      voicePrefix = (descEl?.value ?? "").trim();
+      const rec = new SpeechCtor();
+      rec.lang = document.documentElement.lang || "pt-BR";
+      rec.continuous = true;
+      rec.interimResults = true;
+
+      let finalTranscript = "";
+      rec.onresult = (ev) => {
+        let interim = "";
+        for (let i = ev.resultIndex; i < ev.results.length; i++) {
+          const chunk = ev.results[i][0]?.transcript ?? "";
+          if (ev.results[i].isFinal) {
+            finalTranscript += chunk + " ";
+          } else {
+            interim += chunk;
+          }
+        }
+        if (descEl) {
+          const combined = [voicePrefix, (finalTranscript + interim).trim()].filter(Boolean).join(" ");
+          descEl.value = combined;
+        }
+      };
+      rec.onerror = (ev) => {
+        if (ev.error === "not-allowed") {
+          showError("Permissão de microfone negada no navegador.");
+        }
+        updateVoiceUi(false);
+      };
+      rec.onend = () => {
+        updateVoiceUi(false);
+      };
+
+      recognition = rec;
+      try {
+        rec.start();
+        updateVoiceUi(true);
+        descEl?.focus();
+      } catch {
+        updateVoiceUi(false);
+      }
+    });
   }
 
   function setShot(dataUrl: string | null) {
@@ -1041,7 +1206,8 @@
     }
   });
 
-  submitBtn?.addEventListener("click", () => {
+  function submitFeedback() {
+    stopVoice();
     const raw = (descEl?.value ?? "").trim();
     if (raw.length < 3) {
       showError("Escreva pelo menos 3 caracteres para enviar o feedback.");
@@ -1091,6 +1257,16 @@
     if (formView && successView) {
       formView.hidden = true;
       successView.hidden = false;
+    }
+  }
+
+  submitBtn?.addEventListener("click", submitFeedback);
+
+  // Enter submits when focused on textarea (Shift+Enter inserts newline)
+  descEl?.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) {
+      ev.preventDefault();
+      submitFeedback();
     }
   });
 
