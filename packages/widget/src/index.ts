@@ -140,7 +140,7 @@ export class OpenFeedbackWidget extends HTMLElement {
         body: JSON.stringify(payload),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      if (statusEl) statusEl.textContent = "HTTP 200 OK — Feedback registrado!";
+      if (statusEl) statusEl.textContent = "Feedback registrado!";
       form.reset();
       this.anchor = undefined;
     } catch {

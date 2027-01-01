@@ -12,6 +12,6 @@ const app = createOpenFeedbackApp({
 
 serve({ fetch: app.fetch, port }, (info) => {
   console.log(
-    `[OpenFeedback] HTTP/2 200 OK listening on http://localhost:${info.port} (MCP: /mcp | Widget: /v1/feedback)`
+    `[OpenFeedback] Listening on http://localhost:${info.port} (MCP: /mcp | Widget: /v1/feedback)`
   );
 });
