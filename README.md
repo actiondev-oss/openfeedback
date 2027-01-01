@@ -8,11 +8,13 @@
 
 ---
 
-## Foundation Docs
+## Foundation Docs (`en-US` / `pt-BR`)
 
-- [`docs/thesis.md`](./docs/thesis.md) — Reference thesis with primary market data, Agentic Design Sprint foundations, MCP evolution, Meta Muse (WhatsApp), OWASP MCP06, and LGPD analysis.
-- [`docs/architecture.md`](./docs/architecture.md) — 3-layer architecture, bidirectional MCP tool contracts, security model, and multi-cloud strategy.
-- [`docs/roadmap.md`](./docs/roadmap.md) — Execution roadmap from MVP to full open-source launch.
+| Document | English (`en-US`) | Português (`pt-BR`) |
+| :--- | :--- | :--- |
+| **Reference Thesis** | [`docs/en/thesis.md`](./docs/en/thesis.md) | [`docs/pt-br/thesis.md`](./docs/pt-br/thesis.md) |
+| **Product & Architecture** | [`docs/en/architecture.md`](./docs/en/architecture.md) | [`docs/pt-br/architecture.md`](./docs/pt-br/architecture.md) |
+| **Execution Roadmap** | [`docs/en/roadmap.md`](./docs/en/roadmap.md) | [`docs/pt-br/roadmap.md`](./docs/pt-br/roadmap.md) |
 
 ## Why OpenFeedback?
 

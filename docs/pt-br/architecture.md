@@ -1,3 +1,5 @@
+﻿> **Idioma:** [English (`en-US`)](../en/architecture.md) | **Português (`pt-BR`)**
+
 # Especificação de Produto e Arquitetura — OpenFeedback
 
 > **Nome Oficial:** **OpenFeedback** (`github.com/actiondev-oss/openfeedback`, pacotes `@openfeedback/*` e `openfeedback-mcp`)  
@@ -108,3 +110,4 @@ O projeto será publicado como um **projeto Open Source oficial da ActionDev**, 
    * Usuário reporta bug (pelo Widget *e* por conversa via MCP) ->
    * Antigravity lê via MCP, entende o DOM e gera o fix ->
    * Gestor pergunta ao Meta Muse no WhatsApp e aprova o fechamento do ciclo.
+

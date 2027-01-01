@@ -1,3 +1,5 @@
+﻿> **Idioma:** [English (`en-US`)](../en/thesis.md) | **Português (`pt-BR`)**
+
 # **Tese de Referência: Feedback Contextual Open Source, Design Sprint Agêntico e Protocolo MCP (com foco no Meta Muse no WhatsApp)**
 
 **Data de referência:** 1º de janeiro de 2027  
@@ -173,4 +175,5 @@ Para que a tese seja robusta diante de líderes técnicos e executivos, ela prec
 * **31 de março de 2027 (Política de anúncios do Muse Interests):** Acompanhar a reação regulatória no Brasil (ANPD e Idec) e confirmar se o conector será aplicado ou restringido no mercado brasileiro.  
 * **1º semestre de 2027 (Muse Confidential VM e Muse for Enterprise):** Verificar se a Meta entregará a VM confidencial com chave controlada pelo usuário e quais serão os termos comerciais para grandes contas.  
 * **Convergência MCP \+ A2A:** Monitorar se OpenAI e Anthropic passarão a suportar A2A nativamente, o que poderá ampliar o projeto de servidor de ferramentas para agente autônomo interoperável.
+
 

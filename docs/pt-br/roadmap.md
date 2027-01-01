@@ -1,3 +1,5 @@
+﻿> **Idioma:** [English (`en-US`)](../en/roadmap.md) | **Português (`pt-BR`)**
+
 # Roadmap de Execução — Do Zero ao Produto Palpável
 
 > **Meta:** Sair de uma tese sólida para um **projeto Open Source funcional, demonstrável ponta a ponta** e pronto para atrair usuários, comunidade e primeiros clientes — provando execução completa (produto + arquitetura + código + integrações reais).
@@ -78,3 +80,4 @@
   * Abrir canal para os **primeiros 3–5 pilotos pagos** (setup/implementação via AD) ou lista de espera do **Managed Cloud**.
 
 **Entregável palpável:** Projeto Open Source da ActionDev no ar com LP + Docs + Wiki + FAQ + Demo real, case completo de engenharia ponta a ponta e primeiros sinais de mercado.
+
