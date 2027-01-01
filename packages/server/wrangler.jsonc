@@ -4,8 +4,16 @@
   "main": "src/adapters/cloudflare.ts",
   "compatibility_date": "2026-12-01",
   "vars": {
-    "PUBLIC_BASE_URL": "https://feedback.actiondev.com.br",
+    "PUBLIC_BASE_URL": "https://openfeedback-mcp.actiondev.workers.dev",
+    "WEB_APP_BASE_URL": "https://openfeedback.pages.dev",
     "RETENTION_DAYS": "60",
     "CORS_ORIGIN": "*"
-  }
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "openfeedback-db",
+      "database_id": "REPLACE_WITH_D1_DATABASE_ID"
+    }
+  ]
 }
