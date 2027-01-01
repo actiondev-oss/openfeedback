@@ -9,6 +9,7 @@ import type {
   TenantRecord,
 } from "@openfeedback/mcp-schema";
 import { sanitizeUrlPath, scrubPii } from "../privacy/pii-scrubber.js";
+import { scanPromptInjection } from "../security/prompt-firewall.js";
 import type { ListClustersFilter, StorageAdapter, TenantScope } from "./types.js";
 
 const DEFAULT_SCOPE: TenantScope = {
@@ -73,6 +74,8 @@ export class MemoryStorageAdapter implements StorageAdapter {
     this.pruneExpired();
 
     const scrubbedSummary = scrubPii(input.summary);
+    const firewall = scanPromptInjection(scrubbedSummary.text);
+    const safeSummary = firewall.safeText;
     const routeOrFeature =
       input.routeOrFeature ||
       sanitizeUrlPath(input.domAnchor?.urlPath) ||
@@ -145,7 +148,7 @@ export class MemoryStorageAdapter implements StorageAdapter {
         tenantId: scope.tenantId,
         projectId: scope.projectId,
         fingerprint,
-        title: `[${input.category}] ${routeOrFeature}: ${scrubbedSummary.text.slice(0, 72)}`,
+        title: `[${input.category}] ${routeOrFeature}: ${safeSummary.slice(0, 72)}`,
         routeOrFeature,
         category: input.category,
         severity: input.severity,
@@ -167,7 +170,7 @@ export class MemoryStorageAdapter implements StorageAdapter {
       clusterId,
       createdAt: nowIso,
       expiresAt,
-      sanitizedSummary: scrubbedSummary.text,
+      sanitizedSummary: safeSummary,
       category: input.category,
       severity: input.severity,
       channel: input.channel,
@@ -180,6 +183,9 @@ export class MemoryStorageAdapter implements StorageAdapter {
       optInFollowup: input.optInFollowup,
       followupChannel: input.followupChannel,
       piiRedactedCount: scrubbedSummary.redactedCount,
+      injectionRiskScore: firewall.riskScore,
+      quarantined: firewall.quarantined,
+      matchedSecurityRules: firewall.matchedRules,
     };
 
     this.items.push(item);

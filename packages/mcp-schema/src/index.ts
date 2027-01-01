@@ -154,6 +154,9 @@ export interface StoredFeedbackItem {
   optInFollowup: boolean;
   followupChannel: "whatsapp" | "email" | "none";
   piiRedactedCount: number;
+  injectionRiskScore?: number;
+  quarantined?: boolean;
+  matchedSecurityRules?: string[];
 }
 
 export interface FrictionCluster {
