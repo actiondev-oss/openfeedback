@@ -112,6 +112,66 @@ import BaseLayout from "../layouts/BaseLayout.astro";
     </table>
   </section>
 
+  <!-- Benchmark Comparison Table -->
+  <section>
+    <h2>Benchmark: Por que escolher o OpenFeedback?</h2>
+    <p class="prose" style="color: var(--ink-muted);">
+      Comparativo direto baseado na <a href="/thesis">tese de referência</a> — sem marketing vazio: cada ferramenta abaixo
+      é excelente no seu nicho, mas nenhuma nasceu 100% MIT para <strong>MCP bidirecional + agentes de código e WhatsApp</strong>.
+    </p>
+
+    <div style="overflow-x:auto;">
+      <table>
+        <thead>
+          <tr>
+            <th>Critério (Era Agêntica 2027)</th>
+            <th style="color: var(--pink-hot); border-bottom-color: var(--pink-shock);">OpenFeedback</th>
+            <th>Formbricks</th>
+            <th>Sentry Feedback</th>
+            <th>SaaS Comerciais<br /><span style="font-weight:400; font-size:10px; color:var(--ink-dim);">(Jam, Marker, Userback)</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Licença &amp; Lock-in</strong></td>
+            <td><span class="tag ok">MIT 100% Aberto</span></td>
+            <td>AGPLv3 + Enterprise paga (IA/SSO/RBAC)</td>
+            <td>FSL-1.1 (restringe uso SaaS)</td>
+            <td>Proprietário (US$ 14–179/mês)</td>
+          </tr>
+          <tr>
+            <td><strong>MCP Bidirecional</strong><br /><span style="font-size:12px; color:var(--ink-muted);">Enviar + ler via MCP</span></td>
+            <td><span class="tag pink">Nativo (5 tools · OAuth 2.1)</span></td>
+            <td>Não (foco em surveys/webhooks)</td>
+            <td>Focado em crashes/traces</td>
+            <td>Filas humanas (Jira/Linear)</td>
+          </tr>
+          <tr>
+            <td><strong>Captura Visual + DOM/XPath</strong></td>
+            <td><strong style="color:var(--signal-ok);">Sim</strong> · Highlight/Blackout + DOM + 3,5 KB gzip</td>
+            <td>Pesquisas in-app (sem highlight/blackout)</td>
+            <td>Sim (acoplado à stack Sentry)</td>
+            <td>Sim (widget fechado)</td>
+          </tr>
+          <tr>
+            <td><strong>OWASP MCP06 + Zero PII (Meta Muse / WhatsApp)</strong></td>
+            <td><strong style="color:var(--signal-ok);">Nativo</strong> · Scrubbing duplo + janela 24h CSW</td>
+            <td>Não nativo</td>
+            <td>Scrubbing manual de seletores</td>
+            <td>Não nativo</td>
+          </tr>
+          <tr>
+            <td><strong>Deploy Multi-Cloud</strong></td>
+            <td><strong style="color:var(--signal-cyan);">Cloudflare · Vercel · AWS · Docker/OpenShip</strong></td>
+            <td>Docker self-host / Cloud próprio</td>
+            <td>Infra pesada (ClickHouse/Kafka)</td>
+            <td>Apenas nuvem do fornecedor</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
   <!-- Deploy Anywhere -->
   <section>
     <h2>Deploy em Qualquer Nuvem — Mesmo Código</h2>
