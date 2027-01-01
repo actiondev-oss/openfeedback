@@ -1,6 +1,6 @@
 # OpenFeedback
 
-> **Open-source (MIT) contextual feedback layer with bidirectional MCP — connecting users (Web Widget & Meta Muse/WhatsApp) to engineering agents (Google Antigravity, Cursor, Claude Code).**
+> **Open-source (MIT) contextual feedback layer with bidirectional MCP — connecting users (Web Widget & Meta Muse/WhatsApp, Claude, ChatGPT) to any engineering agent (Google Antigravity, Claude Code, OpenAI Codex, Cursor, Windsurf, GitHub Copilot, Gemini CLI).**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-00E676?style=flat-square)](./LICENSE)
 [![MCP Spec](https://img.shields.io/badge/MCP-2026--07--28%20Stateless-18E2F5?style=flat-square)](https://modelcontextprotocol.io)
@@ -18,7 +18,7 @@
 
 ## Why OpenFeedback?
 
-Static feedback forms and manual ticket queues were built for a screen-only, human-only world. When engineering teams ship fixes with coding agents (**Google Antigravity**, Cursor, Claude Code) and customers interact via personal agents (**Meta Muse on WhatsApp**, Claude, ChatGPT), the real bottleneck is **structured, private, portable context**.
+Static feedback forms and manual ticket queues were built for a screen-only, human-only world. When engineering teams ship fixes with coding agents (**Google Antigravity**, **Claude Code**, **OpenAI Codex**, **Cursor**, **Windsurf**, **GitHub Copilot**, **Gemini CLI**) and customers interact via personal agents (**Meta Muse on WhatsApp**, **Claude**, **ChatGPT**), the real bottleneck is **structured, private, portable context**.
 
 **OpenFeedback makes MCP bidirectional:**
 1. **Capture via Web Component** (`@openfeedback/widget`): Zero-deps Shadow DOM element picker capturing CSS selector, XPath, console errors, and automatic local PII masking (`data-feedback-mask`).

@@ -14,7 +14,7 @@
 **Strategy:** *Global at the Core, Brazil in Go-to-Market.*
 
 * **Beachhead ICP:** Product teams, SaaS startups, tech-enabled e-commerce stores, and digital studios that:
-  1. Ship code with AI coding agents (**Google Antigravity, Cursor, Claude Code**);
+  1. Ship code with AI coding agents (**Google Antigravity, Claude Code, OpenAI Codex, Cursor, Windsurf, GitHub Copilot, Gemini CLI**, or any MCP-compatible agent);
   2. Support or engage customers on **WhatsApp** (or plan to connect **Meta Muse**);
   3. Need a lightweight, privacy-first, open-source alternative to expensive ticket/feedback SaaS.
 * **Bilingual-First:** Codebase, packages, and global docs in **English (`en-US`)** paired with full **Brazilian Portuguese (`pt-BR`)** foundation docs and WhatsApp/LGPD playbooks.

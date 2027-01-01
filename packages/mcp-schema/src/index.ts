@@ -170,7 +170,7 @@ export const MCP_TOOL_DEFINITIONS = [
   {
     name: "get_cluster_context",
     description:
-      "Fetch technical evidence (DOM selectors, XPath, sanitized console errors, untrusted user excerpts) for a specific cluster to power coding agents (Antigravity, Cursor, Claude Code).",
+      "Fetch technical evidence (DOM selectors, XPath, sanitized console errors, untrusted user excerpts) for a specific cluster to power any coding agent (Antigravity, Claude Code, Codex, Cursor, Windsurf, Copilot, Gemini CLI).",
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
     inputSchema: {
       type: "object",

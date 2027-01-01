@@ -14,7 +14,7 @@
 Para evitar diluição de escopo no MVP, o projeto adota a estratégia **Global no Core, Brasil no Go-to-Market**:
 
 * **Beachhead (ICP inicial):** Times de produto, startups/SaaS, e-commerces com time técnico e agências/estúdios digitais que:
-  1. Já usam agentes de código (**Google Antigravity, Cursor, Claude Code**);
+  1. Já usam agentes de código (**Google Antigravity, Claude Code, OpenAI Codex, Cursor, Windsurf, GitHub Copilot, Gemini CLI** ou qualquer agente compatível com MCP);
   2. Atendem ou se relacionam com clientes no **WhatsApp** (ou querem conectar ao **Meta Muse**);
   3. Precisam de uma alternativa aberta, leve e segura a ferramentas caras de ticket/feedback.
 * **Estratégia de Idioma:** Repositório, código e documentação principal em **inglês** (alcance global no GitHub/Product Hunt), com guias e caso de uso estrela em **português** para **Meta Muse + WhatsApp + LGPD**.
