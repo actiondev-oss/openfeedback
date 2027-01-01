@@ -1,5 +1,6 @@
 ---
 import "../styles/ad2027.css";
+import OpenFeedbackFloatingWidget from "../components/OpenFeedbackFloatingWidget.astro";
 
 interface Props {
   title: string;
@@ -36,6 +37,14 @@ const {
           <a href="/docs" class={activePath === "/docs" ? "active" : ""}>02 Docs</a>
           <a href="/thesis" class={activePath === "/thesis" ? "active" : ""}>03 Tese</a>
           <a href="/faq" class={activePath === "/faq" ? "active" : ""}>04 FAQ</a>
+          <button
+            id="of-hud-trigger"
+            type="button"
+            style="background:#1E1B26; color:#FF5CA1; border:1px solid #FF1476; padding:5px 10px; font-family:var(--f-mono); font-size:12px; font-weight:700; cursor:pointer; letter-spacing:0.6px;"
+            title="Testar captura de feedback ao vivo"
+          >
+            [ + FEEDBACK ]
+          </button>
           <a href="https://github.com/actiondev-oss/openfeedback" target="_blank" rel="noopener">GitHub ↗</a>
         </nav>
       </div>
@@ -45,6 +54,8 @@ const {
     <main class="container">
       <slot />
     </main>
+
+    <OpenFeedbackFloatingWidget />
 
     <footer class="footer">
       <div class="footer-inner">
