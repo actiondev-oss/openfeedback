@@ -1,0 +1,333 @@
+:root {
+  --ad-void: #0B0A0E;
+  --ad-surface: #141219;
+  --ad-elevated: #1E1B26;
+  --ad-hairline: #312B3D;
+  --ad-border-hard: #4A4259;
+
+  --pink-deep: #3D0522;
+  --pink-mid: #9E0B52;
+  --pink-shock: #FF1476;
+  --pink-hot: #FF5CA1;
+  --pink-flash: #FFD6E8;
+
+  --signal-ok: #00E676;
+  --signal-cyan: #18E2F5;
+  --signal-cyan-deep: #063B47;
+  --signal-amber: #FFB300;
+  --signal-err: #FF3B5C;
+
+  --ink-primary: #F5F2F7;
+  --ink-body: #D7D2DE;
+  --ink-muted: #968FA3;
+  --ink-dim: #696178;
+  --ink-on-pink: #0B0A0E;
+
+  --f-mono: "Chivo Mono", Consolas, ui-monospace, SFMono-Regular, monospace;
+  --f-editorial: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--ad-void);
+  color: var(--ink-body);
+  font-family: var(--f-editorial);
+  line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: var(--signal-cyan);
+  text-decoration: none;
+}
+
+a:hover {
+  color: var(--pink-hot);
+  text-decoration: underline;
+}
+
+.hud {
+  background: var(--ad-surface);
+  border-bottom: 1px solid var(--ad-hairline);
+  position: sticky;
+  top: 0;
+  z-index: 50;
+}
+
+.hud-inner {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 12px 24px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  font-family: var(--f-mono);
+  font-size: 13px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink-primary);
+  font-weight: 700;
+  letter-spacing: 0.5px;
+}
+
+.brand:hover {
+  text-decoration: none;
+  color: var(--pink-hot);
+}
+
+.status-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  background: var(--signal-ok);
+}
+
+.nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.nav a {
+  color: var(--ink-muted);
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  font-size: 12px;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+}
+
+.nav a:hover {
+  color: var(--ink-primary);
+  border-color: var(--ad-hairline);
+  background: var(--ad-elevated);
+  text-decoration: none;
+}
+
+.nav a.active {
+  background: var(--pink-shock);
+  color: var(--ink-on-pink);
+  font-weight: 700;
+}
+
+.ad-strip {
+  height: 3px;
+  background: linear-gradient(
+    90deg,
+    var(--pink-deep) 0% 25%,
+    var(--pink-mid) 25% 50%,
+    var(--pink-shock) 50% 75%,
+    var(--signal-cyan) 75% 100%
+  );
+}
+
+.container {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 48px 24px 80px;
+}
+
+.prose {
+  max-width: 68ch;
+  line-height: 1.75;
+}
+
+.nfo-box {
+  position: relative;
+  background: var(--ad-surface);
+  border: 1px solid var(--pink-shock);
+  outline: 1px solid var(--pink-mid);
+  outline-offset: 3px;
+  padding: 28px 24px 24px;
+  margin: 28px 0;
+}
+
+.nfo-label {
+  position: absolute;
+  top: -11px;
+  left: 16px;
+  background: var(--ad-void);
+  padding: 0 8px;
+  font-family: var(--f-mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--pink-hot);
+  letter-spacing: 1px;
+}
+
+.panel {
+  background: var(--ad-surface);
+  border: 1px solid var(--ad-hairline);
+  padding: 22px;
+}
+
+.gadget-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--pink-shock);
+  color: var(--ink-on-pink);
+  border: 2px solid var(--pink-hot);
+  border-right-color: var(--pink-deep);
+  border-bottom-color: var(--pink-deep);
+  padding: 10px 18px;
+  font-family: var(--f-mono);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  cursor: pointer;
+  box-shadow: 4px 4px 0 var(--pink-deep);
+}
+
+.gadget-btn:hover {
+  background: var(--pink-hot);
+  color: var(--ink-on-pink);
+  text-decoration: none;
+}
+
+.gadget-btn.secondary {
+  background: var(--ad-elevated);
+  color: var(--ink-primary);
+  border-color: var(--ad-border-hard);
+  border-right-color: var(--ad-void);
+  border-bottom-color: var(--ad-void);
+  box-shadow: 4px 4px 0 var(--ad-hairline);
+}
+
+.gadget-btn.secondary:hover {
+  border-color: var(--signal-cyan);
+  color: var(--signal-cyan);
+}
+
+.mono {
+  font-family: var(--f-mono);
+}
+
+.tag {
+  display: inline-block;
+  font-family: var(--f-mono);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border: 1px solid var(--ad-hairline);
+  background: var(--ad-elevated);
+  color: var(--signal-cyan);
+  letter-spacing: 0.6px;
+}
+
+.tag.ok {
+  color: var(--signal-ok);
+  border-color: #008A47;
+}
+
+.tag.pink {
+  color: var(--pink-flash);
+  background: var(--pink-deep);
+  border-color: var(--pink-shock);
+}
+
+pre {
+  background: var(--ad-void);
+  border: 1px solid var(--ad-hairline);
+  padding: 16px;
+  overflow-x: auto;
+  font-family: var(--f-mono);
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ink-primary);
+}
+
+code {
+  font-family: var(--f-mono);
+  font-size: 0.92em;
+  color: var(--signal-cyan);
+}
+
+pre code {
+  color: var(--ink-primary);
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  margin: 20px 0;
+}
+
+th, td {
+  text-align: left;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--ad-hairline);
+  vertical-align: top;
+}
+
+th {
+  font-family: var(--f-mono);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+  color: var(--ink-muted);
+  background: var(--ad-surface);
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 20px;
+}
+
+.grid-4 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px;
+}
+
+h1, h2, h3 {
+  color: var(--ink-primary);
+  line-height: 1.2;
+}
+
+h1 {
+  font-size: clamp(30px, 4.4vw, 48px);
+  margin: 14px 0 16px;
+  letter-spacing: -0.02em;
+}
+
+h2 {
+  font-size: 24px;
+  margin: 40px 0 14px;
+}
+
+h3 {
+  font-size: 17px;
+  margin: 20px 0 8px;
+}
+
+.footer {
+  border-top: 1px solid var(--ad-hairline);
+  background: var(--ad-surface);
+  padding: 28px 24px;
+  font-family: var(--f-mono);
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.footer-inner {
+  max-width: 1120px;
+  margin: 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+}
