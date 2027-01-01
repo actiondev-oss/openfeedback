@@ -1,0 +1,47 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "release-type": "node",
+  "bump-minor-pre-major": true,
+  "bump-patch-for-minor-pre-major": true,
+  "include-component-in-tag": false,
+  "plugins": [
+    {
+      "type": "node-workspace",
+      "updatePeerDependencies": true
+    },
+    {
+      "type": "linked-versions",
+      "groupName": "openfeedback",
+      "components": [
+        "openfeedback-monorepo",
+        "@openfeedback/mcp-schema",
+        "@openfeedback/server",
+        "@openfeedback/widget"
+      ]
+    }
+  ],
+  "changelog-sections": [
+    { "type": "feat", "section": "Features" },
+    { "type": "fix", "section": "Bug Fixes" },
+    { "type": "perf", "section": "Performance" },
+    { "type": "security", "section": "Security & Privacy (OWASP MCP06 / LGPD)" },
+    { "type": "docs", "section": "Documentation" },
+    { "type": "refactor", "section": "Refactoring", "hidden": false },
+    { "type": "chore", "section": "Miscellaneous", "hidden": true }
+  ],
+  "packages": {
+    ".": {
+      "package-name": "openfeedback-monorepo",
+      "changelog-path": "CHANGELOG.md"
+    },
+    "packages/mcp-schema": {
+      "package-name": "@openfeedback/mcp-schema"
+    },
+    "packages/server": {
+      "package-name": "@openfeedback/server"
+    },
+    "packages/widget": {
+      "package-name": "@openfeedback/widget"
+    }
+  }
+}
