@@ -205,6 +205,23 @@ export async function handleMcpRequest(
                       }
                     : undefined,
                 messageDraft,
+                handoff: {
+                  state: "NEEDS_HUMAN_ACTION",
+                  step: "WHATSAPP_APPROVAL_REQUIRED",
+                  humanAction: {
+                    title: "Aprovar envio de fechamento de ciclo",
+                    why: "Por segurança (OWASP MCP06) e política anti-spam do WhatsApp, nenhum agente envia mensagens externas sem confirmação humana explícita.",
+                    canAlsoCompleteInChat: false,
+                    instructions: [
+                      "Revise o rascunho em messageDraft e o número de usuários com opt-in.",
+                      "Aprove o disparo pelo painel ou via confirmação Sentinel do Meta Muse.",
+                    ],
+                  },
+                  agentNextStep: {
+                    tellHuman:
+                      "Mostre o rascunho gerado ao usuário, informe quantos clientes têm opt-in dentro da janela de 24h e peça aprovação humana explícita fora do LLM antes de disparar.",
+                  },
+                },
               })
             );
           }

@@ -14,6 +14,7 @@
       "groupName": "openfeedback",
       "components": [
         "openfeedback-monorepo",
+        "@openfeedback/db",
         "@openfeedback/mcp-schema",
         "@openfeedback/server",
         "@openfeedback/widget"
@@ -33,6 +34,9 @@
     ".": {
       "package-name": "openfeedback-monorepo",
       "changelog-path": "CHANGELOG.md"
+    },
+    "packages/db": {
+      "package-name": "@openfeedback/db"
     },
     "packages/mcp-schema": {
       "package-name": "@openfeedback/mcp-schema"
