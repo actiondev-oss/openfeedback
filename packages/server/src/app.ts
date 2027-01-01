@@ -1,49 +1,79 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
-import { SubmitFeedbackInputSchema } from "@openfeedback/mcp-schema";
+import {
+  StartOnboardingInputSchema,
+  SubmitFeedbackInputSchema,
+  VerifyOnboardingInputSchema,
+} from "@openfeedback/mcp-schema";
+import { ConsoleEmailAdapter, type EmailAdapter } from "./email/adapter.js";
 import { handleMcpRequest, type JsonRpcRequest } from "./mcp/handler.js";
+import { handleOnboardingMcpRequest } from "./mcp/onboarding-handler.js";
+import { OnboardingService } from "./onboarding/service.js";
 import { MemoryStorageAdapter } from "./storage/memory.js";
-import type { StorageAdapter } from "./storage/types.js";
+import type { StorageAdapter, TenantScope } from "./storage/types.js";
 
 export interface OpenFeedbackAppConfig {
   storage?: StorageAdapter;
+  email?: EmailAdapter;
   publicBaseUrl?: string;
+  webAppBaseUrl?: string;
   oauthIssuer?: string;
   apiBearerToken?: string;
   retentionDays?: number;
   corsOrigin?: string;
+  hashPepper?: string;
 }
 
 export function createOpenFeedbackApp(config: OpenFeedbackAppConfig = {}) {
   const app = new Hono();
   const storage = config.storage ?? new MemoryStorageAdapter();
+  const email = config.email ?? new ConsoleEmailAdapter();
   const retentionDays = config.retentionDays ?? 60;
   const publicBaseUrl = (config.publicBaseUrl ?? "http://localhost:8787").replace(
     /\/+$/,
     ""
   );
+  const webAppBaseUrl = (config.webAppBaseUrl ?? "https://openfeedback.pages.dev").replace(
+    /\/+$/,
+    ""
+  );
   const oauthIssuer = (config.oauthIssuer ?? publicBaseUrl).replace(/\/+$/, "");
+
+  const onboarding = new OnboardingService({
+    storage,
+    email,
+    publicBaseUrl,
+    webAppBaseUrl,
+    retentionDays,
+    hashPepper: config.hashPepper,
+  });
 
   app.use(
     "*",
     cors({
       origin: config.corsOrigin ?? "*",
       allowMethods: ["GET", "POST", "OPTIONS"],
-      allowHeaders: ["Content-Type", "Authorization", "Mcp-Session-Id"],
+      allowHeaders: [
+        "Content-Type",
+        "Authorization",
+        "Mcp-Session-Id",
+        "X-OpenFeedback-Key",
+      ],
     })
   );
 
-  // Health & Telemetry (ActionDev HTTP 200 OK style)
+  // Health & Status
   app.get("/health", (c) =>
     c.json({
       status: "ok",
       service: "openfeedback",
       protocol: "mcp-2026-07-28-stateless",
+      multiTenant: true,
       retentionDays,
     })
   );
 
-  // RFC 9728 OAuth 2.1 Protected Resource Metadata (Meta Muse / Antigravity / Claude)
+  // RFC 9728 OAuth 2.1 Protected Resource Metadata
   app.get("/.well-known/oauth-protected-resource", (c) =>
     c.json({
       resource: `${publicBaseUrl}/mcp`,
@@ -59,9 +89,68 @@ export function createOpenFeedbackApp(config: OpenFeedbackAppConfig = {}) {
     })
   );
 
-  // REST Ingestion Endpoint (for Web Component Widget)
+  // Symmetric REST Onboarding Endpoints (used by Web App /onboarding)
+  app.post("/v1/onboarding/start", async (c) => {
+    try {
+      const parsed = StartOnboardingInputSchema.parse(await c.req.json());
+      const res = await onboarding.startOnboarding(parsed);
+      const status = res.handoff.state === "BLOCKED" ? 429 : 201;
+      return c.json(res, status);
+    } catch (e) {
+      return c.json(
+        { error: "Invalid onboarding payload", details: e instanceof Error ? e.message : String(e) },
+        400
+      );
+    }
+  });
+
+  app.post("/v1/onboarding/verify", async (c) => {
+    try {
+      const parsed = VerifyOnboardingInputSchema.parse(await c.req.json());
+      const res = await onboarding.verifyOnboarding(parsed);
+      return c.json(res, res.verified ? 200 : 400);
+    } catch (e) {
+      return c.json(
+        { error: "Invalid verification payload", details: e instanceof Error ? e.message : String(e) },
+        400
+      );
+    }
+  });
+
+  app.get("/v1/onboarding/magic/:token", async (c) => {
+    const token = c.req.param("token");
+    const res = await onboarding.consumeMagicToken(token);
+    return c.json(res, res.verified ? 200 : 400);
+  });
+
+  // Bootstrap MCP Endpoint (Agent-Native Self-Setup: start_onboarding, verify_onboarding, check_setup_health)
+  app.post("/mcp/onboarding", async (c) => {
+    let payload: JsonRpcRequest;
+    try {
+      payload = (await c.req.json()) as JsonRpcRequest;
+    } catch {
+      return c.json(
+        { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } },
+        400
+      );
+    }
+    const response = await handleOnboardingMcpRequest(payload, onboarding);
+    return c.json(response, 200);
+  });
+
+  // Multi-Tenant REST Ingestion Endpoint (for Web Component Widget)
   app.post("/v1/feedback", async (c) => {
     try {
+      let scope: TenantScope | undefined;
+      const widgetKey = c.req.header("X-OpenFeedback-Key");
+      if (widgetKey) {
+        const project = await storage.getProjectByWidgetKey(widgetKey);
+        if (!project) {
+          return c.json({ error: "Unknown X-OpenFeedback-Key" }, 401);
+        }
+        scope = { tenantId: project.tenantId, projectId: project.id };
+      }
+
       const body = await c.req.json();
       const parsed = SubmitFeedbackInputSchema.parse({
         ...body,
@@ -69,11 +158,14 @@ export function createOpenFeedbackApp(config: OpenFeedbackAppConfig = {}) {
       });
       const { item, cluster } = await storage.ingestFeedback(
         parsed,
-        retentionDays
+        retentionDays,
+        scope
       );
       return c.json(
         {
           accepted: true,
+          tenantId: item.tenantId,
+          projectId: item.projectId,
           feedbackId: item.id,
           clusterId: cluster.id,
           piiRedactedCount: item.piiRedactedCount,
@@ -92,7 +184,7 @@ export function createOpenFeedbackApp(config: OpenFeedbackAppConfig = {}) {
     }
   });
 
-  // Bidirectional MCP Stateless Streamable HTTP Endpoint
+  // Operational Bidirectional MCP Stateless Streamable HTTP Endpoint
   app.post("/mcp", async (c) => {
     if (config.apiBearerToken) {
       const auth = c.req.header("Authorization") ?? "";

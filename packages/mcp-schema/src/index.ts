@@ -1,4 +1,5 @@
 import { z } from "zod";
+export * from "./onboarding.js";
 
 export const FeedbackCategorySchema = z.enum([
   "bug",
@@ -99,6 +100,8 @@ export type FeedbackChannel = z.infer<typeof FeedbackChannelSchema>;
 
 export interface StoredFeedbackItem {
   id: string;
+  tenantId: string;
+  projectId: string;
   clusterId: string;
   createdAt: string;
   expiresAt: string;
@@ -117,6 +120,8 @@ export interface StoredFeedbackItem {
 
 export interface FrictionCluster {
   id: string;
+  tenantId: string;
+  projectId: string;
   fingerprint: string;
   title: string;
   routeOrFeature: string;
