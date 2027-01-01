@@ -1,0 +1,48 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+---
+
+<BaseLayout title="A Tese OpenFeedback" activePath="/thesis">
+  <span class="tag pink">READ // TESE DE REFERÊNCIA (2027)</span>
+  <h1>Por que construímos o OpenFeedback</h1>
+
+  <article class="prose">
+    <p>
+      Entre 2025 e o fim de 2026, quatro forças estruturais convergiram e tornaram obsoletos os formulários estáticos de
+      feedback e as filas manuais de tickets:
+    </p>
+
+    <h2>1. O gargalo deixou de ser escrever código</h2>
+    <p>
+      Com agentes de engenharia como <strong>Google Antigravity</strong>, <strong>Claude Code</strong>, <strong>OpenAI Codex</strong>,
+      <strong>Cursor</strong>, <strong>Windsurf</strong>, <strong>GitHub Copilot</strong> e <strong>Gemini CLI</strong>, o clássico Google Design Sprint
+      de 5 dias foi comprimido para ciclos de 2 a 3 dias sem eliminar a regra de ouro de Jakob Nielsen: <strong>testar com 5 usuários reais</strong>
+      descobre ~85% dos problemas de usabilidade. O gargalo atual não é gerar código — é capturar <strong>sinal de contexto limpo,
+      reproduzível e livre de PII</strong>.
+    </p>
+
+    <h2>2. A Era Pós-Clique e o Meta Muse no WhatsApp</h2>
+    <p>
+      No Brasil, o WhatsApp está presente em <strong>98,3% dos smartphones</strong>, mas chatbots tradicionais têm nota média de
+      apenas <strong>5,6/10</strong>. Com a chegada do <strong>Meta Muse</strong> e do <strong>Muse para PMEs</strong> em dezembro
+      de 2026 rodando nativamente no WhatsApp com suporte a conectores <strong>MCP remotos via OAuth 2.1</strong>, o cliente passa
+      a interagir com produtos e marcas dentro de superfícies conversacionais.
+    </p>
+
+    <h2>3. MCP Bidirecional como denominador comum</h2>
+    <p>
+      Com mais de 5 bilhões de downloads de SDKs e governança neutra na <strong>Agentic AI Foundation (Linux Foundation)</strong>,
+      o MCP consolidou-se como a porta USB-C da IA. Ao tornar o MCP <strong>bidirecional</strong> (<code>submit_feedback</code> na
+      entrada + <code>list_friction_clusters</code> / <code>get_cluster_context</code> / <code>draft_loop_closure</code> na saída),
+      o mesmo servidor atende simultaneamente o usuário no WhatsApp, o gestor da operação e o agente de engenharia.
+    </p>
+
+    <h2>4. Soberania de dados, OWASP MCP06 e custos reais</h2>
+    <p>
+      Dependência de plataforma traz três riscos concretos: (1) treinamento padrão e personalização de anúncios (como o conector
+      <em>Interests</em> do Muse); (2) cobrança por balão na API do WhatsApp Business (em vigor desde outubro de 2026); e (3) ataques
+      de injeção de prompt via feedback externo (<strong>OWASP MCP06</strong>). Uma camada open source sob licença <strong>MIT</strong>
+      devolve à empresa controle determinístico sobre privacidade (LGPD), retenção (TTL), sanitização e custo.
+    </p>
+  </article>
+</BaseLayout>

@@ -1,18 +1,24 @@
 # OpenFeedback
 
-> **Open-source (MIT) contextual feedback layer with bidirectional MCP — connecting users (Web Widget & Meta Muse/WhatsApp) to engineering agents (Google Antigravity, Cursor, Claude Code).**
+> **Open-source (MIT) contextual feedback layer with bidirectional MCP — connecting users (Web Widget & Meta Muse/WhatsApp, Claude, ChatGPT) to any engineering agent (Google Antigravity, Claude Code, OpenAI Codex, Cursor, Windsurf, GitHub Copilot, Gemini CLI).**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-00E676?style=flat-square)](./LICENSE)
 [![MCP Spec](https://img.shields.io/badge/MCP-2026--07--28%20Stateless-18E2F5?style=flat-square)](https://modelcontextprotocol.io)
 [![Deploy Anywhere](https://img.shields.io/badge/Deploy-Cloudflare%20%7C%20Vercel%20%7C%20AWS%20%7C%20Docker%2FOpenShip-FF1476?style=flat-square)](#deploy-anywhere)
 
-Built by **[ActionDev Open Source](https://github.com/actiondev-oss)** (`actiondev.com.br`).
-
 ---
+
+## Foundation Docs (`en-US` / `pt-BR`)
+
+| Document | English (`en-US`) | Português (`pt-BR`) |
+| :--- | :--- | :--- |
+| **Reference Thesis** | [`docs/en/thesis.md`](./docs/en/thesis.md) | [`docs/pt-br/thesis.md`](./docs/pt-br/thesis.md) |
+| **Product & Architecture** | [`docs/en/architecture.md`](./docs/en/architecture.md) | [`docs/pt-br/architecture.md`](./docs/pt-br/architecture.md) |
+| **Execution Roadmap** | [`docs/en/roadmap.md`](./docs/en/roadmap.md) | [`docs/pt-br/roadmap.md`](./docs/pt-br/roadmap.md) |
 
 ## Why OpenFeedback?
 
-Static feedback forms and manual ticket queues were built for a screen-only, human-only world. When engineering teams ship fixes with coding agents (**Google Antigravity**, Cursor, Claude Code) and customers interact via personal agents (**Meta Muse on WhatsApp**, Claude, ChatGPT), the real bottleneck is **structured, private, portable context**.
+Static feedback forms and manual ticket queues were built for a screen-only, human-only world. When engineering teams ship fixes with coding agents (**Google Antigravity**, **Claude Code**, **OpenAI Codex**, **Cursor**, **Windsurf**, **GitHub Copilot**, **Gemini CLI**) and customers interact via personal agents (**Meta Muse on WhatsApp**, **Claude**, **ChatGPT**), the real bottleneck is **structured, private, portable context**.
 
 **OpenFeedback makes MCP bidirectional:**
 1. **Capture via Web Component** (`@openfeedback/widget`): Zero-deps Shadow DOM element picker capturing CSS selector, XPath, console errors, and automatic local PII masking (`data-feedback-mask`).
