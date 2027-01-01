@@ -38,7 +38,16 @@ html, body {
   color: var(--ink-body);
   font-family: var(--f-editorial);
   line-height: 1.65;
+  overflow-x: clip;
+  max-width: 100%;
   -webkit-font-smoothing: antialiased;
+}
+
+.table-wrap {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 a {
@@ -283,14 +292,36 @@ th {
 
 .grid-2 {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
   gap: 20px;
+}
+
+.grid-2 > *,
+.grid-4 > * {
+  min-width: 0;
 }
 
 .grid-4 {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   gap: 16px;
+}
+
+@media (max-width: 640px) {
+  .hud-inner {
+    padding: 10px 14px;
+    gap: 10px;
+  }
+  .container {
+    padding: 28px 16px 88px;
+  }
+  .nfo-box {
+    padding: 22px 14px 18px;
+  }
+  th, td {
+    padding: 10px;
+    font-size: 13px;
+  }
 }
 
 h1, h2, h3 {

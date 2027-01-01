@@ -68,30 +68,32 @@ pnpm dev</code></pre>
   </ol>
 
   <h2>5. Deploy Multi-Cloud</h2>
-  <table>
-    <thead>
-      <tr>
-        <th>Provedor</th>
-        <th>Comando / Arquivo</th>
-      </tr>
-    </thead>
-    <tbody>
-      <tr>
-        <td><strong>Cloudflare Workers</strong></td>
-        <td><code>cd packages/server &amp;&amp; npx wrangler deploy</code> (<code>wrangler.jsonc</code>)</td>
-      </tr>
-      <tr>
-        <td><strong>Vercel</strong></td>
-        <td>Conectar repo apontando para <code>packages/server</code> (<code>vercel.json</code>)</td>
-      </tr>
-      <tr>
-        <td><strong>AWS Lambda (SAM)</strong></td>
-        <td><code>cd packages/server &amp;&amp; sam build &amp;&amp; sam deploy --guided</code> (<code>template.yaml</code>)</td>
-      </tr>
-      <tr>
-        <td><strong>Docker / OpenShip</strong></td>
-        <td><code>docker compose up -d --build</code> (<code>Dockerfile</code> + <code>docker-compose.yml</code>)</td>
-      </tr>
-    </tbody>
-  </table>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Provedor</th>
+          <th>Comando / Arquivo</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Cloudflare Workers</strong></td>
+          <td><code>cd packages/server &amp;&amp; npx wrangler deploy</code> (<code>wrangler.jsonc</code>)</td>
+        </tr>
+        <tr>
+          <td><strong>Vercel</strong></td>
+          <td>Conectar repo apontando para <code>packages/server</code> (<code>vercel.json</code>)</td>
+        </tr>
+        <tr>
+          <td><strong>AWS Lambda (SAM)</strong></td>
+          <td><code>cd packages/server &amp;&amp; sam build &amp;&amp; sam deploy --guided</code> (<code>template.yaml</code>)</td>
+        </tr>
+        <tr>
+          <td><strong>Docker / OpenShip</strong></td>
+          <td><code>docker compose up -d --build</code> (<code>Dockerfile</code> + <code>docker-compose.yml</code>)</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
 </BaseLayout>
