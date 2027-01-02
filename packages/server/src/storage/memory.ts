@@ -10,7 +10,14 @@ import type {
 } from "@openfeedback/mcp-schema";
 import { sanitizeUrlPath, scrubPii } from "../privacy/pii-scrubber.js";
 import { scanPromptInjection } from "../security/prompt-firewall.js";
-import type { ListClustersFilter, StorageAdapter, TenantScope } from "./types.js";
+import type {
+  ListClustersFilter,
+  MetricsOverview,
+  MetricsTimeseriesPoint,
+  ProjectSummary,
+  StorageAdapter,
+  TenantScope,
+} from "./types.js";
 
 const DEFAULT_SCOPE: TenantScope = {
   tenantId: "ten_default",
@@ -54,6 +61,7 @@ function buildFingerprint(
 
 export class MemoryStorageAdapter implements StorageAdapter {
   private clusters = new Map<string, FrictionCluster>();
+  private clusterResolvedAt = new Map<string, string>();
   private fingerprintIndex = new Map<string, string>();
   private items: StoredFeedbackItem[] = [];
   private tenants = new Map<string, TenantRecord>();
@@ -199,6 +207,7 @@ export class MemoryStorageAdapter implements StorageAdapter {
 
     return Array.from(this.clusters.values())
       .filter((c) => (!scope ? true : c.tenantId === scope.tenantId && c.projectId === scope.projectId))
+      .filter((c) => (!filter.projectId ? true : c.projectId === filter.projectId))
       .filter((c) => Date.parse(c.lastSeenAt) >= cutoff)
       .filter((c) => (!filter.status ? true : c.status === filter.status))
       .filter((c) => (!filter.severity ? true : c.severity === filter.severity))
@@ -249,6 +258,9 @@ export class MemoryStorageAdapter implements StorageAdapter {
       notes: notes ?? existing.notes,
     };
     this.clusters.set(clusterId, updated);
+    if (status === "resolved" && !this.clusterResolvedAt.has(clusterId)) {
+      this.clusterResolvedAt.set(clusterId, new Date().toISOString());
+    }
     return updated;
   }
 
@@ -329,5 +341,139 @@ export class MemoryStorageAdapter implements StorageAdapter {
   async countFeedbackForProject(projectId: string): Promise<number> {
     this.pruneExpired();
     return this.items.filter((i) => i.projectId === projectId).length;
+  }
+
+  async getMetricsOverview(projectId?: string): Promise<MetricsOverview> {
+    this.pruneExpired();
+    const items = projectId
+      ? this.items.filter((i) => i.projectId === projectId)
+      : this.items;
+    const clusters = Array.from(this.clusters.values()).filter((c) =>
+      projectId ? c.projectId === projectId : true
+    );
+
+    const byChannel: Record<string, number> = {};
+    const bySeverity: Record<string, number> = {};
+    const byCategory: Record<string, number> = {};
+    const byStatus: Record<string, number> = {};
+
+    let piiRedactedTotal = 0;
+    let quarantinedCount = 0;
+    let optInCount = 0;
+
+    for (const item of items) {
+      byChannel[item.channel] = (byChannel[item.channel] ?? 0) + 1;
+      bySeverity[item.severity] = (bySeverity[item.severity] ?? 0) + 1;
+      byCategory[item.category] = (byCategory[item.category] ?? 0) + 1;
+      piiRedactedTotal += item.piiRedactedCount;
+      if (item.quarantined) quarantinedCount += 1;
+      if (item.optInFollowup) optInCount += 1;
+    }
+
+    let openClusters = 0;
+    let inSprintClusters = 0;
+    let resolvedClusters = 0;
+    let wontFixClusters = 0;
+    const durations: number[] = [];
+
+    for (const c of clusters) {
+      byStatus[c.status] = (byStatus[c.status] ?? 0) + 1;
+      if (c.status === "open") openClusters += 1;
+      else if (c.status === "in_sprint") inSprintClusters += 1;
+      else if (c.status === "resolved") {
+        resolvedClusters += 1;
+        const resAt = this.clusterResolvedAt.get(c.id);
+        if (resAt) {
+          const diffMs = Date.parse(resAt) - Date.parse(c.firstSeenAt);
+          if (Number.isFinite(diffMs) && diffMs >= 0) {
+            durations.push(diffMs / (1000 * 60 * 60));
+          }
+        }
+      } else if (c.status === "wont_fix") wontFixClusters += 1;
+    }
+
+    const totalClusters = clusters.length;
+    const resolutionRate =
+      totalClusters > 0 ? Number(((resolvedClusters / totalClusters) * 100).toFixed(1)) : 0;
+    const avgResolutionHours =
+      durations.length > 0
+        ? Number((durations.reduce((a, b) => a + b, 0) / durations.length).toFixed(2))
+        : null;
+
+    return {
+      totalFeedback: items.length,
+      totalClusters,
+      openClusters,
+      inSprintClusters,
+      resolvedClusters,
+      wontFixClusters,
+      resolutionRate,
+      avgResolutionHours,
+      piiRedactedTotal,
+      quarantinedCount,
+      optInCount,
+      byChannel,
+      bySeverity,
+      byCategory,
+      byStatus,
+    };
+  }
+
+  async getMetricsTimeseries(days: number, projectId?: string): Promise<MetricsTimeseriesPoint[]> {
+    this.pruneExpired();
+    const safeDays = Math.max(1, Math.min(90, Math.floor(days)));
+    const buckets = new Map<string, MetricsTimeseriesPoint>();
+
+    for (let i = safeDays - 1; i >= 0; i -= 1) {
+      const d = new Date(Date.now() - i * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+      buckets.set(d, { date: d, reports: 0, resolved: 0, piiRedactions: 0, quarantined: 0 });
+    }
+
+    for (const item of this.items) {
+      if (projectId && item.projectId !== projectId) continue;
+      const b = buckets.get(item.createdAt.slice(0, 10));
+      if (!b) continue;
+      b.reports += 1;
+      b.piiRedactions += item.piiRedactedCount;
+      if (item.quarantined) b.quarantined += 1;
+    }
+
+    for (const c of this.clusters.values()) {
+      if (projectId && c.projectId !== projectId) continue;
+      if (c.status !== "resolved") continue;
+      const resAt = this.clusterResolvedAt.get(c.id);
+      if (!resAt) continue;
+      const b = buckets.get(resAt.slice(0, 10));
+      if (b) b.resolved += 1;
+    }
+
+    return Array.from(buckets.values());
+  }
+
+  async listProjects(): Promise<ProjectSummary[]> {
+    this.pruneExpired();
+    const allClusters = Array.from(this.clusters.values());
+    return Array.from(this.projects.values())
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+      .map((p) => ({
+        ...p,
+        feedbackCount: this.items.filter((i) => i.projectId === p.id).length,
+        clusterCount: allClusters.filter((c) => c.projectId === p.id).length,
+      }));
+  }
+
+  async updateProject(
+    projectId: string,
+    patch: { name?: string; allowedOrigins?: string[] }
+  ): Promise<ProjectRecord | null> {
+    const existing = this.projects.get(projectId);
+    if (!existing) return null;
+    const updated: ProjectRecord = {
+      ...existing,
+      name: patch.name?.trim() || existing.name,
+      allowedOrigins: patch.allowedOrigins ?? existing.allowedOrigins,
+    };
+    this.projects.set(projectId, updated);
+    return updated;
   }
 }
