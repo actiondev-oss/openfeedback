@@ -15,6 +15,7 @@
 | **Reference Thesis** | [`docs/en/thesis.md`](./docs/en/thesis.md) | [`docs/pt-br/thesis.md`](./docs/pt-br/thesis.md) |
 | **Product & Architecture** | [`docs/en/architecture.md`](./docs/en/architecture.md) | [`docs/pt-br/architecture.md`](./docs/pt-br/architecture.md) |
 | **Open-Source Topology** | [`docs/en/topology.md`](./docs/en/topology.md) | [`docs/pt-br/topology.md`](./docs/pt-br/topology.md) |
+| **RFCs & Technical Specs** | [`docs/rfcs/README.md`](./docs/rfcs/README.md) | [`docs/rfcs/README.md`](./docs/rfcs/README.md) |
 | **Execution Roadmap** | [`docs/en/roadmap.md`](./docs/en/roadmap.md) | [`docs/pt-br/roadmap.md`](./docs/pt-br/roadmap.md) |
 
 ## Why OpenFeedback?
