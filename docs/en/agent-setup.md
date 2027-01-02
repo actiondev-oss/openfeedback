@@ -75,8 +75,8 @@ The response returns:
 1. Embed `widgetSnippet` in the project's root layout (`<script type="module" src="${BASE_URL}/widget.js">` + `<open-feedback endpoint="${BASE_URL}/v1/feedback" project-key="<publicWidgetKey>"></open-feedback>`), or install `@openfeedback/widget` (`pnpm add @openfeedback/widget`).
 2. Add the OpenFeedback MCP server to the user's MCP client configuration (`url: "${BASE_URL}/mcp"`, `transport: "streamable-http"`).
 
-### Step 5 — Smoke-Test & Verify (`check_setup_health`)
-Send one test feedback event (with header `X-OpenFeedback-Key: <publicWidgetKey>`) and call `check_setup_health(projectId)` until `healthy === true` (`handoff.state === "VERIFIED"`).
+### Step 5 — Smoke-Test via MCP (`submit_feedback`) & Verify (`check_setup_health`)
+**Always use MCP — not REST `/v1/feedback` — when an agent submits feedback.** Send one test feedback event via MCP `tools/call` → `submit_feedback` on `POST ${BASE_URL}/mcp` (with header `X-OpenFeedback-Key: <publicWidgetKey>` or your registered native MCP tool), then call `check_setup_health(projectId)` until `healthy === true` (`handoff.state === "VERIFIED"`).
 
 Finally, present to the human:
 - Confirmation that the widget and first test event are verified;

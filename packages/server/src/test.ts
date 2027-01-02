@@ -1099,13 +1099,14 @@ test("Agent Setup Playbook (/setup.md) + one-time panelActivationUrl from verify
     webAppBaseUrl: "http://localhost:8787",
   });
 
-  // 1. GET /setup.md serves executable Markdown playbook for any AI agent
+  // 1. GET /setup.md serves executable Markdown playbook for any AI agent (MCP-first smoke test)
   const setupMdRes = await app.request("/setup.md");
   assert.equal(setupMdRes.status, 200);
   assert.match(setupMdRes.headers.get("content-type") ?? "", /text\/markdown/);
   const setupMd = await setupMdRes.text();
   assert.match(setupMd, /start_onboarding/);
   assert.match(setupMd, /panelActivationUrl/);
+  assert.match(setupMd, /ALWAYS USE MCP/);
 
   // 2. Agent calls start_onboarding -> human provides 6-digit OTP -> verify_onboarding returns panelActivationUrl
   const startRes = await app.request("/mcp/onboarding", {

@@ -880,6 +880,19 @@ export function createOpenFeedbackApp(config: OpenFeedbackAppConfig = {}) {
     const denied = await checkAdminAuth(c);
     if (denied) return denied;
 
+    let scope: TenantScope | undefined;
+    const widgetKey = c.req.header("X-OpenFeedback-Key");
+    if (widgetKey) {
+      const project = await storage.getProjectByWidgetKey(widgetKey);
+      if (!project) {
+        return c.json(
+          { jsonrpc: "2.0", id: null, error: { code: -32001, message: "Unknown X-OpenFeedback-Key" } },
+          401
+        );
+      }
+      scope = { tenantId: project.tenantId, projectId: project.id };
+    }
+
     let payload: JsonRpcRequest;
     try {
       payload = (await c.req.json()) as JsonRpcRequest;
@@ -897,6 +910,7 @@ export function createOpenFeedbackApp(config: OpenFeedbackAppConfig = {}) {
     const response = await handleMcpRequest(payload, {
       storage,
       retentionDays,
+      scope,
     });
     return c.json(response, 200);
   });

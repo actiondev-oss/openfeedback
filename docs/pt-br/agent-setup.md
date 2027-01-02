@@ -75,8 +75,8 @@ A resposta retorna:
 1. Adicione o `widgetSnippet` no layout principal do projeto (`<script type="module" src="${BASE_URL}/widget.js">` + `<open-feedback endpoint="${BASE_URL}/v1/feedback" project-key="<publicWidgetKey>"></open-feedback>`), ou instale `@openfeedback/widget` (`pnpm add @openfeedback/widget`).
 2. Adicione o servidor MCP na configuração do cliente MCP (`url: "${BASE_URL}/mcp"`, `transport: "streamable-http"`).
 
-### Passo 5 — Validar Ponta a Ponta (`check_setup_health`)
-Envie 1 evento de teste (com header `X-OpenFeedback-Key: <publicWidgetKey>`) e chame `check_setup_health(projectId)` até receber `healthy === true` (`handoff.state === "VERIFIED"`).
+### Passo 5 — Validar Ponta a Ponta via MCP (`submit_feedback`) e `check_setup_health`
+**Sempre use MCP — não a API REST `/v1/feedback` — quando um agente enviar feedback.** Envie 1 evento de teste chamando a tool MCP `submit_feedback` em `POST ${BASE_URL}/mcp` (com header `X-OpenFeedback-Key: <publicWidgetKey>` ou pela tool MCP nativa registrada) e chame `check_setup_health(projectId)` até receber `healthy === true` (`handoff.state === "VERIFIED"`).
 
 Por fim, entregue ao humano:
 - Confirmação de que o widget e o primeiro evento foram validados;
