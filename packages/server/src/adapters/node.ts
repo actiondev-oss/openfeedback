@@ -45,6 +45,38 @@ for (const dir of appDirCandidates) {
   }
 }
 
+// Resolve Release Please version + CHANGELOG.md for /v1/version & /v1/changelog
+const manifestCandidates = [
+  resolve(__dirname, "../../../../.release-please-manifest.json"),
+  resolve(process.cwd(), ".release-please-manifest.json"),
+];
+let releaseVersion = process.env.OPENFEEDBACK_VERSION ?? "0.1.0";
+for (const candidate of manifestCandidates) {
+  if (existsSync(candidate)) {
+    try {
+      const parsed = JSON.parse(readFileSync(candidate, "utf8")) as Record<string, string>;
+      if (parsed["."]) releaseVersion = parsed["."];
+      break;
+    } catch {
+      // ignore malformed manifest
+    }
+  }
+}
+
+const changelogCandidates = [
+  resolve(__dirname, "../../../../CHANGELOG.md"),
+  resolve(process.cwd(), "CHANGELOG.md"),
+];
+let changelogMarkdown = "";
+for (const candidate of changelogCandidates) {
+  if (existsSync(candidate)) {
+    changelogMarkdown = readFileSync(candidate, "utf8");
+    break;
+  }
+}
+const releaseBuildId =
+  process.env.OPENFEEDBACK_BUILD_ID ?? process.env.GIT_SHA ?? releaseVersion;
+
 const publicBaseUrl = process.env.PUBLIC_BASE_URL ?? `http://localhost:${port}`;
 const app = createOpenFeedbackApp({
   storage,
@@ -56,6 +88,11 @@ const app = createOpenFeedbackApp({
   corsOrigin: process.env.CORS_ORIGIN ?? "*",
   widgetJsContent,
   appAssets,
+  releaseInfo: {
+    version: releaseVersion,
+    buildId: releaseBuildId,
+    changelogMarkdown,
+  },
 });
 
 serve({ fetch: app.fetch, port }, (info) => {

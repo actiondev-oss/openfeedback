@@ -2,7 +2,7 @@ FROM node:22-alpine AS base
 RUN corepack enable && corepack prepare pnpm@10.14.0 --activate
 WORKDIR /app
 
-COPY package.json pnpm-workspace.yaml pnpm-lock.yaml tsconfig.base.json ./
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml tsconfig.base.json .release-please-manifest.json CHANGELOG.md ./
 COPY packages/mcp-schema/package.json packages/mcp-schema/
 COPY packages/db/package.json packages/db/
 COPY packages/server/package.json packages/server/

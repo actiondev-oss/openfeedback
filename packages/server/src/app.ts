@@ -41,6 +41,10 @@ import { ConsoleEmailAdapter, type EmailAdapter } from "./email/adapter.js";
 import { handleMcpRequest, type JsonRpcRequest } from "./mcp/handler.js";
 import { handleOnboardingMcpRequest } from "./mcp/onboarding-handler.js";
 import { OnboardingService } from "./onboarding/service.js";
+import {
+  parseChangelogMarkdown,
+  type ReleaseInfoConfig,
+} from "./releases/changelog.js";
 import { MemoryStorageAdapter } from "./storage/memory.js";
 import type { StorageAdapter, TenantScope } from "./storage/types.js";
 
@@ -62,6 +66,7 @@ export interface OpenFeedbackAppConfig {
   hashPepper?: string;
   widgetJsContent?: string;
   appAssets?: EmbeddedAppAssets;
+  releaseInfo?: ReleaseInfoConfig;
   fetchFn?: typeof fetch;
 }
 
@@ -191,10 +196,46 @@ export function createOpenFeedbackApp(config: OpenFeedbackAppConfig = {}) {
     c.json({
       status: "ok",
       service: "openfeedback",
+      version: config.releaseInfo?.version ?? "0.1.0",
       protocol: "mcp-2026-07-28-stateless",
       multiTenant: true,
       retentionDays,
     })
+  );
+
+  // Release Please Live Version & Technical Changelog Endpoints
+  const releaseVersion = config.releaseInfo?.version ?? "0.1.0";
+  const releaseBuildId = config.releaseInfo?.buildId ?? releaseVersion;
+  const changelogMarkdown = config.releaseInfo?.changelogMarkdown ?? "";
+  const parsedReleases = changelogMarkdown ? parseChangelogMarkdown(changelogMarkdown) : [];
+
+  app.get("/v1/version", (c) => {
+    const latest = parsedReleases[0] ?? null;
+    return c.json(
+      {
+        version: releaseVersion,
+        buildId: releaseBuildId,
+        releasedAt: latest?.date ?? null,
+        latestHighlightsCount: latest
+          ? latest.sections.reduce((acc, s) => acc + s.items.length, 0)
+          : 0,
+      },
+      200,
+      { "Cache-Control": "no-store, no-cache, must-revalidate" }
+    );
+  });
+
+  app.get("/v1/changelog", (c) =>
+    c.json(
+      {
+        currentVersion: releaseVersion,
+        buildId: releaseBuildId,
+        releases: parsedReleases,
+        rawMarkdown: changelogMarkdown,
+      },
+      200,
+      { "Cache-Control": "public, max-age=60" }
+    )
   );
 
   // RFC-0007 Agent Discovery Stack (MCP Server Card, /setup.md, llms.txt, robots.txt, sitemap.xml, /f/:slug, IndexNow)

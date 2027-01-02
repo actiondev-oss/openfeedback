@@ -1184,3 +1184,56 @@ test("Agent Setup Playbook (/setup.md) + one-time panelActivationUrl from verify
 
   storage.close();
 });
+
+test("Release Please integration: GET /v1/version (no-store) and GET /v1/changelog structured parsing", async () => {
+  const sampleChangelog = `# Changelog
+
+## [0.2.0](https://github.com/actiondev-oss/openfeedback/compare/v0.1.0...v0.2.0) (2027-01-03)
+
+### Features
+
+* **app:** live new-version toast and technical changelog screen ([#24](https://github.com/actiondev-oss/openfeedback/pull/24))
+* **server:** expose /v1/version and /v1/changelog endpoints (\`#24\`)
+
+### Bug Fixes
+
+* **widget:** prevent focus loss on ESC key
+`;
+
+  const app = createOpenFeedbackApp({
+    releaseInfo: {
+      version: "0.2.0",
+      buildId: "sha-abc123",
+      changelogMarkdown: sampleChangelog,
+    },
+  });
+
+  const vRes = await app.request("/v1/version");
+  assert.equal(vRes.status, 200);
+  assert.match(vRes.headers.get("cache-control") ?? "", /no-store/);
+  const vJson = (await vRes.json()) as {
+    version: string;
+    buildId: string;
+    releasedAt: string;
+    latestHighlightsCount: number;
+  };
+  assert.equal(vJson.version, "0.2.0");
+  assert.equal(vJson.buildId, "sha-abc123");
+  assert.equal(vJson.releasedAt, "2027-01-03");
+  assert.equal(vJson.latestHighlightsCount, 3);
+
+  const cRes = await app.request("/v1/changelog");
+  assert.equal(cRes.status, 200);
+  const cJson = (await cRes.json()) as {
+    currentVersion: string;
+    releases: Array<{
+      version: string;
+      sections: Array<{ title: string; items: Array<{ scope?: string; prNumber?: string }> }>;
+    }>;
+  };
+  assert.equal(cJson.currentVersion, "0.2.0");
+  assert.equal(cJson.releases.length, 1);
+  assert.equal(cJson.releases[0].sections[0].title, "Features");
+  assert.equal(cJson.releases[0].sections[0].items[0].scope, "app");
+  assert.equal(cJson.releases[0].sections[0].items[0].prNumber, "#24");
+});

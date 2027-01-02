@@ -71,6 +71,35 @@ interface ProjectRow {
   indexNowLastSubmittedAt?: string;
 }
 
+interface VersionInfo {
+  version: string;
+  buildId: string;
+  releasedAt: string | null;
+  latestHighlightsCount: number;
+}
+
+interface ChangelogRelease {
+  version: string;
+  date?: string;
+  releaseUrl?: string;
+  sections: Array<{
+    title: string;
+    items: Array<{
+      scope?: string;
+      text: string;
+      prNumber?: string;
+      prUrl?: string;
+    }>;
+  }>;
+}
+
+interface ChangelogResponse {
+  currentVersion: string;
+  buildId: string;
+  releases: ChangelogRelease[];
+  rawMarkdown: string;
+}
+
 const ICONS = {
   logo: `<svg width="22" height="22" viewBox="0 0 32 32" fill="none"><rect width="32" height="32" rx="8" fill="#1E1B26" stroke="#312B3D"/><circle cx="16" cy="16" r="7" stroke="#FF1476" stroke-width="2.6"/><circle cx="16" cy="16" r="2.6" fill="#18E2F5"/></svg>`,
   metrics: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>`,
@@ -79,10 +108,14 @@ const ICONS = {
   settings: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>`,
   copy: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`,
   bolt: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>`,
+  changelog: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8v4l3 3"/><circle cx="12" cy="12" r="9"/></svg>`,
 };
 
 const root = document.getElementById("root")!;
 let authState: AuthStatus = { initialized: true, magicLinkEnabled: false, authenticated: false };
+let currentVersionInfo: VersionInfo | null = null;
+let updateToastShownFor: string | null = null;
+let showRawChangelog = false;
 let selectedClusterId: string | null = null;
 let selectedProjectId: string | null = null;
 let onboardingProjectId: string | null = null;
@@ -107,6 +140,81 @@ function toast(msg: string): void {
   el.textContent = msg;
   container.appendChild(el);
   setTimeout(() => el.remove(), 2600);
+}
+
+function showNewVersionToast(next: VersionInfo, isLiveDeploy: boolean): void {
+  const key = `${next.version}:${next.buildId}`;
+  if (updateToastShownFor === key) return;
+  updateToastShownFor = key;
+
+  const container = document.getElementById("toast-container");
+  if (!container) return;
+  container.querySelector(".toast-update")?.remove();
+
+  const el = document.createElement("div");
+  el.className = "toast-update";
+  el.innerHTML = `
+    <div class="toast-update-head">
+      <span class="toast-update-title">${ICONS.bolt} <span>${
+        isLiveDeploy ? `New version available (v${esc(next.version)})` : `Updated to v${esc(next.version)}`
+      }</span></span>
+      <button class="toast-close" aria-label="Dismiss">✕</button>
+    </div>
+    <div class="toast-update-body">
+      ${
+        isLiveDeploy
+          ? "A new Release Please build is live on this server. Reload to apply the latest assets or inspect the technical changelog."
+          : "OpenFeedback was updated since your last visit. Check what changed in the technical changelog."
+      }
+    </div>
+    <div class="toast-update-actions">
+      <button class="btn btn-primary btn-sm" data-act="changelog">View Changelog →</button>
+      ${isLiveDeploy ? `<button class="btn btn-sm" data-act="reload">Reload now</button>` : ""}
+    </div>
+  `;
+  el.querySelector(".toast-close")?.addEventListener("click", () => el.remove());
+  el.querySelector('[data-act="changelog"]')?.addEventListener("click", () => {
+    el.remove();
+    navigate("/changelog");
+  });
+  el.querySelector('[data-act="reload"]')?.addEventListener("click", () => {
+    window.location.reload();
+  });
+  container.appendChild(el);
+}
+
+async function checkServerVersion(): Promise<void> {
+  const res = await api<VersionInfo>("/v1/version");
+  if (!res.ok || !res.data?.version) return;
+
+  if (!currentVersionInfo) {
+    currentVersionInfo = res.data;
+    try {
+      const seen = window.localStorage.getItem("of_seen_version");
+      if (seen && seen !== res.data.version) {
+        showNewVersionToast(res.data, false);
+      }
+      window.localStorage.setItem("of_seen_version", res.data.version);
+    } catch {
+      // ignore storage errors
+    }
+    return;
+  }
+
+  if (
+    res.data.version !== currentVersionInfo.version ||
+    res.data.buildId !== currentVersionInfo.buildId
+  ) {
+    showNewVersionToast(res.data, true);
+  }
+}
+
+function startVersionWatcher(): void {
+  void checkServerVersion();
+  window.setInterval(() => void checkServerVersion(), 60_000);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") void checkServerVersion();
+  });
 }
 
 function copyText(text: string, label = "Copied to clipboard"): void {
@@ -151,6 +259,12 @@ function renderShell(activePath: string, contentHtml: string): string {
     { path: "/clusters", label: "Clusters & Triage", icon: ICONS.clusters },
     { path: "/onboarding", label: "Onboarding & MCP", icon: ICONS.onboarding },
     { path: "/settings", label: "Settings & Keys", icon: ICONS.settings },
+    {
+      path: "/changelog",
+      label: "Changelog",
+      icon: ICONS.changelog,
+      pill: currentVersionInfo ? `v${currentVersionInfo.version}` : undefined,
+    },
   ];
   return `
     <div class="layout">
@@ -167,7 +281,7 @@ function renderShell(activePath: string, contentHtml: string): string {
         ${nav
           .map(
             (n) =>
-              `<button class="nav-btn ${activePath === n.path ? "active" : ""}" data-nav="${n.path}">${n.icon}<span>${n.label}</span></button>`
+              `<button class="nav-btn ${activePath === n.path ? "active" : ""}" data-nav="${n.path}">${n.icon}<span>${n.label}</span>${n.pill ? `<span class="version-pill">${esc(n.pill)}</span>` : ""}</button>`
           )
           .join("")}
 
@@ -1076,6 +1190,91 @@ async function renderActivate(): Promise<void> {
   });
 }
 
+async function renderChangelog(): Promise<void> {
+  const res = await api<ChangelogResponse>("/v1/changelog");
+  const data: ChangelogResponse = res.ok
+    ? res.data
+    : { currentVersion: currentVersionInfo?.version ?? "0.1.0", buildId: "dev", releases: [], rawMarkdown: "" };
+
+  const releasesHtml =
+    data.releases.length > 0
+      ? data.releases
+          .map(
+            (rel, idx) => `
+          <article class="changelog-release">
+            <div class="changelog-release-head">
+              <div class="row">
+                <span class="badge badge-medium">v${esc(rel.version)}</span>
+                ${idx === 0 ? `<span class="badge badge-resolved">Current</span>` : ""}
+                ${rel.date ? `<span class="subtitle">${esc(rel.date)}</span>` : ""}
+              </div>
+              ${
+                rel.releaseUrl
+                  ? `<a class="changelog-pr" href="${esc(rel.releaseUrl)}" target="_blank" rel="noreferrer">GitHub Release ↗</a>`
+                  : ""
+              }
+            </div>
+            ${rel.sections
+              .map(
+                (sec) => `
+              <div class="changelog-section">
+                <div class="changelog-section-title">${esc(sec.title)}</div>
+                <ul class="changelog-list">
+                  ${sec.items
+                    .map(
+                      (item) => `
+                    <li class="changelog-item">
+                      ${item.scope ? `<span class="changelog-scope">${esc(item.scope)}</span>` : ""}
+                      <span>${esc(item.text)}</span>
+                      ${
+                        item.prNumber
+                          ? item.prUrl
+                            ? `<a class="changelog-pr" href="${esc(item.prUrl)}" target="_blank" rel="noreferrer">${esc(item.prNumber)}</a>`
+                            : `<span class="changelog-pr">${esc(item.prNumber)}</span>`
+                          : ""
+                      }
+                    </li>`
+                    )
+                    .join("")}
+                </ul>
+              </div>`
+              )
+              .join("")}
+          </article>`
+          )
+          .join("")
+      : `<div class="card"><p class="subtitle">No Release Please entries found in CHANGELOG.md yet.</p></div>`;
+
+  const content = `
+    <div class="page-head">
+      <div>
+        <h1>Changelog & Releases</h1>
+        <p class="subtitle">Powered by Google Release Please · Running <strong style="color:var(--ink-primary);">v${esc(data.currentVersion)}</strong> (build <code class="mono">${esc(data.buildId)}</code>)</p>
+      </div>
+      <div class="row">
+        <button class="btn btn-sm" id="btn-toggle-raw">${showRawChangelog ? "Structured View" : "Raw CHANGELOG.md"}</button>
+        <button class="btn btn-sm" id="btn-copy-changelog">${ICONS.copy} Copy MD</button>
+      </div>
+    </div>
+
+    ${
+      showRawChangelog
+        ? `<div class="card"><pre class="code-box" style="white-space:pre-wrap;">${esc(data.rawMarkdown || "# Changelog\n(empty)")}</pre></div>`
+        : releasesHtml
+    }
+  `;
+
+  root.innerHTML = renderShell("/changelog", content);
+  wireShellEvents();
+  root.querySelector("#btn-toggle-raw")?.addEventListener("click", () => {
+    showRawChangelog = !showRawChangelog;
+    void renderChangelog();
+  });
+  root.querySelector("#btn-copy-changelog")?.addEventListener("click", () => {
+    copyText(data.rawMarkdown || "", "CHANGELOG.md copied");
+  });
+}
+
 async function render(): Promise<void> {
   const path = window.location.pathname;
   if (path === "/activate") return void (await renderActivate());
@@ -1099,7 +1298,9 @@ async function render(): Promise<void> {
   if (path === "/clusters") return void (await renderClusters());
   if (path === "/onboarding") return void (await renderOnboarding());
   if (path === "/settings") return void (await renderSettings());
+  if (path === "/changelog") return void (await renderChangelog());
   return void (await renderOverview());
 }
 
+startVersionWatcher();
 void render();
