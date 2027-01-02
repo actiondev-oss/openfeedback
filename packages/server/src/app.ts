@@ -10,6 +10,18 @@ import {
 } from "@openfeedback/mcp-schema";
 import { z } from "zod";
 import {
+  buildSessionCookie,
+  generateSessionToken,
+  hashPassword,
+  hashSessionToken,
+  parseCookieValue,
+  SESSION_COOKIE_NAME,
+  SESSION_TTL_MS,
+  toPublicUser,
+  verifyPassword,
+  type HumanUserRecord,
+} from "./auth/human-auth.js";
+import {
   OAuth21Service,
   OAuthApproveSchema,
   OAuthRegisterSchema,
@@ -22,6 +34,12 @@ import { OnboardingService } from "./onboarding/service.js";
 import { MemoryStorageAdapter } from "./storage/memory.js";
 import type { StorageAdapter, TenantScope } from "./storage/types.js";
 
+export interface EmbeddedAppAssets {
+  indexHtml: string;
+  appJs: string;
+  stylesCss: string;
+}
+
 export interface OpenFeedbackAppConfig {
   storage?: StorageAdapter;
   email?: EmailAdapter;
@@ -33,7 +51,27 @@ export interface OpenFeedbackAppConfig {
   corsOrigin?: string;
   hashPepper?: string;
   widgetJsContent?: string;
+  appAssets?: EmbeddedAppAssets;
 }
+
+const AuthSetupBodySchema = z.object({
+  name: z.string().min(2).max(120),
+  email: z.string().email().max(254),
+  password: z.string().min(8).max(128),
+  orgName: z.string().min(2).max(120),
+  projectName: z.string().min(2).max(120),
+  siteOrigin: z.string().url().max(300),
+});
+
+const AuthLoginBodySchema = z.object({
+  email: z.string().email().max(254),
+  password: z.string().min(1).max(128),
+});
+
+const CreateProjectBodySchema = z.object({
+  name: z.string().min(1).max(120),
+  allowedOrigins: z.array(z.string().min(1).max(255)).min(1).max(50),
+});
 
 const PatchClusterBodySchema = z.object({
   status: ClusterStatusSchema,
@@ -85,18 +123,42 @@ export function createOpenFeedbackApp(config: OpenFeedbackAppConfig = {}) {
     })
   );
 
-  const checkAdminAuth = (c: Context): Response | null => {
-    if (!config.apiBearerToken) return null;
+  const isHttps = publicBaseUrl.startsWith("https://");
+
+  const getSessionUser = async (c: Context): Promise<HumanUserRecord | null> => {
+    const token = parseCookieValue(c.req.header("Cookie"), SESSION_COOKIE_NAME);
+    if (!token) return null;
+    const session = await storage.getSessionByTokenHash(hashSessionToken(token));
+    if (!session) return null;
+    return storage.getUserById(session.userId);
+  };
+
+  const checkAdminAuth = async (c: Context): Promise<Response | null> => {
+    const user = await getSessionUser(c);
+    if (user) return null;
+
     const auth = c.req.header("Authorization") ?? "";
     const bearer = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
-    const isStaticMatch = bearer === config.apiBearerToken;
-    const isOAuthMatch = bearer ? Boolean(oauth.verifyAccessToken(bearer)) : false;
-    if (!isStaticMatch && !isOAuthMatch) {
-      c.header(
-        "WWW-Authenticate",
-        `Bearer resource_metadata="${publicBaseUrl}/.well-known/oauth-protected-resource"`
-      );
-      return c.json({ error: "Unauthorized" }, 401);
+
+    if (config.apiBearerToken) {
+      const isStaticMatch = bearer === config.apiBearerToken;
+      const isOAuthMatch = bearer ? Boolean(oauth.verifyAccessToken(bearer)) : false;
+      if (!isStaticMatch && !isOAuthMatch) {
+        c.header(
+          "WWW-Authenticate",
+          `Bearer resource_metadata="${publicBaseUrl}/.well-known/oauth-protected-resource"`
+        );
+        return c.json({ error: "Unauthorized" }, 401);
+      }
+      return null;
+    }
+
+    const userCount = await storage.countUsers();
+    if (userCount > 0) {
+      const isOAuthMatch = bearer ? Boolean(oauth.verifyAccessToken(bearer)) : false;
+      if (!isOAuthMatch) {
+        return c.json({ error: "Unauthorized" }, 401);
+      }
     }
     return null;
   };
@@ -310,9 +372,109 @@ export function createOpenFeedbackApp(config: OpenFeedbackAppConfig = {}) {
     });
   });
 
-  // Dashboard Metrics & Management API (RFC-0007)
+  // Human Auth & First-Boot Setup Endpoints (RFC-0006)
+  app.get("/v1/auth/status", async (c) => {
+    const userCount = await storage.countUsers();
+    const user = await getSessionUser(c);
+    return c.json({
+      initialized: userCount > 0,
+      magicLinkEnabled: false,
+      authenticated: Boolean(user),
+      ...(user ? { user: toPublicUser(user) } : {}),
+    });
+  });
+
+  app.post("/v1/auth/setup", async (c) => {
+    const existingCount = await storage.countUsers();
+    if (existingCount > 0) {
+      return c.json({ error: "Instance already initialized" }, 409);
+    }
+    try {
+      const parsed = AuthSetupBodySchema.parse(await c.req.json());
+      const { tenant, project } = await storage.createTenantAndProject({
+        email: parsed.email,
+        orgName: parsed.orgName,
+        projectName: parsed.projectName,
+        siteOrigin: parsed.siteOrigin,
+        retentionDays,
+      });
+
+      const nowIso = new Date().toISOString();
+      const user: HumanUserRecord = {
+        id: `usr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
+        email: parsed.email.toLowerCase().trim(),
+        name: parsed.name.trim(),
+        passwordHash: hashPassword(parsed.password),
+        tenantId: tenant.id,
+        role: "owner",
+        complianceClearance: true,
+        createdAt: nowIso,
+      };
+      await storage.createUser(user);
+
+      const { token, tokenHash } = generateSessionToken();
+      await storage.createSession({
+        id: `ses_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
+        userId: user.id,
+        tokenHash,
+        expiresAt: new Date(Date.now() + SESSION_TTL_MS).toISOString(),
+        createdAt: nowIso,
+      });
+
+      c.header("Set-Cookie", buildSessionCookie(token, isHttps));
+      return c.json({ user: toPublicUser(user), tenant, project }, 201);
+    } catch (e) {
+      return c.json(
+        { error: "Invalid setup payload", details: e instanceof Error ? e.message : String(e) },
+        400
+      );
+    }
+  });
+
+  app.post("/v1/auth/login", async (c) => {
+    try {
+      const parsed = AuthLoginBodySchema.parse(await c.req.json());
+      const user = await storage.getUserByEmail(parsed.email);
+      if (!user || !verifyPassword(parsed.password, user.passwordHash)) {
+        return c.json({ error: "Invalid email or password" }, 401);
+      }
+      const { token, tokenHash } = generateSessionToken();
+      const nowIso = new Date().toISOString();
+      await storage.createSession({
+        id: `ses_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
+        userId: user.id,
+        tokenHash,
+        expiresAt: new Date(Date.now() + SESSION_TTL_MS).toISOString(),
+        createdAt: nowIso,
+      });
+      c.header("Set-Cookie", buildSessionCookie(token, isHttps));
+      return c.json({ authenticated: true, user: toPublicUser(user) }, 200);
+    } catch (e) {
+      return c.json(
+        { error: "Invalid login payload", details: e instanceof Error ? e.message : String(e) },
+        400
+      );
+    }
+  });
+
+  app.post("/v1/auth/logout", async (c) => {
+    const token = parseCookieValue(c.req.header("Cookie"), SESSION_COOKIE_NAME);
+    if (token) {
+      await storage.deleteSessionByTokenHash(hashSessionToken(token));
+    }
+    c.header("Set-Cookie", buildSessionCookie("", isHttps, 0));
+    return c.json({ loggedOut: true }, 200);
+  });
+
+  app.get("/v1/auth/me", async (c) => {
+    const user = await getSessionUser(c);
+    if (!user) return c.json({ error: "Unauthorized" }, 401);
+    return c.json({ user: toPublicUser(user) }, 200);
+  });
+
+  // Dashboard Metrics & Management API (RFC-0006)
   app.get("/v1/metrics/overview", async (c) => {
-    const denied = checkAdminAuth(c);
+    const denied = await checkAdminAuth(c);
     if (denied) return denied;
     const projectId = c.req.query("projectId") || undefined;
     const overview = await storage.getMetricsOverview(projectId);
@@ -320,7 +482,7 @@ export function createOpenFeedbackApp(config: OpenFeedbackAppConfig = {}) {
   });
 
   app.get("/v1/metrics/timeseries", async (c) => {
-    const denied = checkAdminAuth(c);
+    const denied = await checkAdminAuth(c);
     if (denied) return denied;
     const rawDays = Number(c.req.query("days") ?? 30);
     const days = Number.isFinite(rawDays) ? Math.max(1, Math.min(90, Math.floor(rawDays))) : 30;
@@ -330,11 +492,14 @@ export function createOpenFeedbackApp(config: OpenFeedbackAppConfig = {}) {
   });
 
   app.get("/v1/clusters", async (c) => {
-    const denied = checkAdminAuth(c);
+    const denied = await checkAdminAuth(c);
     if (denied) return denied;
     const statusParam = c.req.query("status");
     const severityParam = c.req.query("severity");
     const projectId = c.req.query("projectId") || undefined;
+    const wantsCompliance = c.req.query("includeCompliance") === "true";
+    const user = await getSessionUser(c);
+    const includeCompliance = wantsCompliance && (user ? user.complianceClearance : true);
     const rawSince = Number(c.req.query("sinceDays") ?? 30);
     const rawLimit = Number(c.req.query("limit") ?? 50);
 
@@ -351,6 +516,7 @@ export function createOpenFeedbackApp(config: OpenFeedbackAppConfig = {}) {
       projectId,
       status: status?.success ? status.data : undefined,
       severity: severity?.success ? severity.data : undefined,
+      includeCompliance,
       sinceDays: Number.isFinite(rawSince) ? Math.max(1, Math.min(365, Math.floor(rawSince))) : 30,
       limit: Number.isFinite(rawLimit) ? Math.max(1, Math.min(200, Math.floor(rawLimit))) : 50,
     });
@@ -358,10 +524,13 @@ export function createOpenFeedbackApp(config: OpenFeedbackAppConfig = {}) {
   });
 
   app.get("/v1/clusters/:id", async (c) => {
-    const denied = checkAdminAuth(c);
+    const denied = await checkAdminAuth(c);
     if (denied) return denied;
     const id = c.req.param("id");
-    const cluster = await storage.getCluster(id);
+    const wantsCompliance = c.req.query("includeCompliance") === "true";
+    const user = await getSessionUser(c);
+    const includeCompliance = wantsCompliance && (user ? user.complianceClearance : true);
+    const cluster = await storage.getCluster(id, undefined, includeCompliance);
     if (!cluster) return c.json({ error: "Cluster not found" }, 404);
     const items = await storage.getClusterItems(id, 50);
 
@@ -393,7 +562,7 @@ export function createOpenFeedbackApp(config: OpenFeedbackAppConfig = {}) {
   });
 
   app.patch("/v1/clusters/:id", async (c) => {
-    const denied = checkAdminAuth(c);
+    const denied = await checkAdminAuth(c);
     if (denied) return denied;
     const id = c.req.param("id");
     try {
@@ -415,14 +584,36 @@ export function createOpenFeedbackApp(config: OpenFeedbackAppConfig = {}) {
   });
 
   app.get("/v1/projects", async (c) => {
-    const denied = checkAdminAuth(c);
+    const denied = await checkAdminAuth(c);
     if (denied) return denied;
     const projects = await storage.listProjects();
     return c.json({ count: projects.length, projects }, 200);
   });
 
+  app.post("/v1/projects", async (c) => {
+    const denied = await checkAdminAuth(c);
+    if (denied) return denied;
+    try {
+      const parsed = CreateProjectBodySchema.parse(await c.req.json());
+      const user = await getSessionUser(c);
+      const existingProjects = await storage.listProjects();
+      const tenantId = user?.tenantId ?? existingProjects[0]?.tenantId ?? "ten_default";
+      const project = await storage.createProject({
+        tenantId,
+        name: parsed.name,
+        allowedOrigins: parsed.allowedOrigins,
+      });
+      return c.json({ created: true, project }, 201);
+    } catch (e) {
+      return c.json(
+        { error: "Invalid project payload", details: e instanceof Error ? e.message : String(e) },
+        400
+      );
+    }
+  });
+
   app.patch("/v1/projects/:id", async (c) => {
-    const denied = checkAdminAuth(c);
+    const denied = await checkAdminAuth(c);
     if (denied) return denied;
     const id = c.req.param("id");
     try {
@@ -440,7 +631,7 @@ export function createOpenFeedbackApp(config: OpenFeedbackAppConfig = {}) {
 
   // Operational Bidirectional MCP Stateless Streamable HTTP Endpoint
   app.post("/mcp", async (c) => {
-    const denied = checkAdminAuth(c);
+    const denied = await checkAdminAuth(c);
     if (denied) return denied;
 
     let payload: JsonRpcRequest;
@@ -463,6 +654,36 @@ export function createOpenFeedbackApp(config: OpenFeedbackAppConfig = {}) {
     });
     return c.json(response, 200);
   });
+
+  // Embedded Web Panel (@openfeedback/app SPA + assets — RFC-0006)
+  if (config.appAssets) {
+    const { indexHtml, appJs, stylesCss } = config.appAssets;
+    app.get("/assets/app.js", (c) =>
+      c.text(appJs, 200, {
+        "Content-Type": "application/javascript; charset=utf-8",
+        "Cache-Control": "public, max-age=300",
+      })
+    );
+    app.get("/assets/styles.css", (c) =>
+      c.text(stylesCss, 200, {
+        "Content-Type": "text/css; charset=utf-8",
+        "Cache-Control": "public, max-age=300",
+      })
+    );
+    app.get("*", (c) => {
+      const p = c.req.path;
+      if (
+        p.startsWith("/v1/") ||
+        p.startsWith("/mcp") ||
+        p.startsWith("/.well-known/") ||
+        p === "/health" ||
+        p === "/widget.js"
+      ) {
+        return c.json({ error: "Not found" }, 404);
+      }
+      return c.html(indexHtml, 200);
+    });
+  }
 
   return app;
 }

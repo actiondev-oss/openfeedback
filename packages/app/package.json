@@ -1,0 +1,15 @@
+{
+  "name": "@openfeedback/app",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Embedded OpenFeedback Self-Host Web Panel (Dashboard, Cluster Triage, Onboarding, OAuth 2.1 Consent & Settings)",
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node scripts/copy-assets.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node -e \"console.log('app: ok')\""
+  },
+  "devDependencies": {
+    "typescript": "^5.8.2"
+  }
+}

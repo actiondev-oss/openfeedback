@@ -8,6 +8,7 @@ import type {
   SubmitFeedbackInput,
   TenantRecord,
 } from "@openfeedback/mcp-schema";
+import type { HumanSessionRecord, HumanUserRecord } from "../auth/human-auth.js";
 import { sanitizeUrlPath, scrubPii } from "../privacy/pii-scrubber.js";
 import { scanPromptInjection } from "../security/prompt-firewall.js";
 import {
@@ -76,6 +77,8 @@ export class MemoryStorageAdapter implements StorageAdapter {
   private projects = new Map<string, ProjectRecord>();
   private widgetKeyIndex = new Map<string, string>();
   private challenges = new Map<string, OnboardingChallengeRecord>();
+  private users = new Map<string, HumanUserRecord>();
+  private sessions = new Map<string, HumanSessionRecord>();
 
   private pruneExpired(): void {
     const now = Date.now();
@@ -540,6 +543,25 @@ export class MemoryStorageAdapter implements StorageAdapter {
       }));
   }
 
+  async createProject(params: {
+    tenantId: string;
+    name: string;
+    allowedOrigins: string[];
+  }): Promise<ProjectRecord> {
+    const publicWidgetKey = `of_pub_${Math.random().toString(36).slice(2, 12)}${Math.random().toString(36).slice(2, 10)}`;
+    const project: ProjectRecord = {
+      id: makeId("prj"),
+      tenantId: params.tenantId,
+      name: params.name.trim(),
+      allowedOrigins: params.allowedOrigins,
+      publicWidgetKey,
+      createdAt: new Date().toISOString(),
+    };
+    this.projects.set(project.id, project);
+    this.widgetKeyIndex.set(publicWidgetKey, project.id);
+    return project;
+  }
+
   async updateProject(
     projectId: string,
     patch: { name?: string; allowedOrigins?: string[] }
@@ -553,5 +575,43 @@ export class MemoryStorageAdapter implements StorageAdapter {
     };
     this.projects.set(projectId, updated);
     return updated;
+  }
+
+  async countUsers(): Promise<number> {
+    return this.users.size;
+  }
+
+  async createUser(user: HumanUserRecord): Promise<void> {
+    this.users.set(user.id, user);
+  }
+
+  async getUserByEmail(email: string): Promise<HumanUserRecord | null> {
+    const norm = email.toLowerCase().trim();
+    for (const u of this.users.values()) {
+      if (u.email.toLowerCase().trim() === norm) return u;
+    }
+    return null;
+  }
+
+  async getUserById(userId: string): Promise<HumanUserRecord | null> {
+    return this.users.get(userId) ?? null;
+  }
+
+  async createSession(session: HumanSessionRecord): Promise<void> {
+    this.sessions.set(session.tokenHash, session);
+  }
+
+  async getSessionByTokenHash(tokenHash: string): Promise<HumanSessionRecord | null> {
+    const s = this.sessions.get(tokenHash);
+    if (!s) return null;
+    if (Date.parse(s.expiresAt) <= Date.now()) {
+      this.sessions.delete(tokenHash);
+      return null;
+    }
+    return s;
+  }
+
+  async deleteSessionByTokenHash(tokenHash: string): Promise<void> {
+    this.sessions.delete(tokenHash);
   }
 }

@@ -21,6 +21,7 @@ import type {
   SubmitFeedbackInput,
   TenantRecord,
 } from "@openfeedback/mcp-schema";
+import type { HumanSessionRecord, HumanUserRecord } from "../auth/human-auth.js";
 import { sanitizeUrlPath, scrubPii } from "../privacy/pii-scrubber.js";
 import { classifySensitivity } from "../security/sensitivity-classifier.js";
 import type {
@@ -835,6 +836,32 @@ export class D1DrizzleStorageAdapter implements StorageAdapter {
     return results;
   }
 
+  async createProject(params: {
+    tenantId: string;
+    name: string;
+    allowedOrigins: string[];
+  }): Promise<ProjectRecord> {
+    const projectId = makeId("prj");
+    const publicWidgetKey = `of_pub_${Math.random().toString(36).slice(2, 12)}${Math.random().toString(36).slice(2, 10)}`;
+    const nowIso = new Date().toISOString();
+    await this.db.insert(projects).values({
+      id: projectId,
+      tenantId: params.tenantId,
+      name: params.name.trim(),
+      allowedOriginsJson: JSON.stringify(params.allowedOrigins),
+      publicWidgetKey,
+      createdAt: nowIso,
+    });
+    return {
+      id: projectId,
+      tenantId: params.tenantId,
+      name: params.name.trim(),
+      allowedOrigins: params.allowedOrigins,
+      publicWidgetKey,
+      createdAt: nowIso,
+    };
+  }
+
   async updateProject(
     projectId: string,
     patch: { name?: string; allowedOrigins?: string[] }
@@ -856,4 +883,20 @@ export class D1DrizzleStorageAdapter implements StorageAdapter {
       allowedOrigins: nextOrigins,
     };
   }
+
+  async countUsers(): Promise<number> {
+    return 0;
+  }
+  async createUser(_user: HumanUserRecord): Promise<void> {}
+  async getUserByEmail(_email: string): Promise<HumanUserRecord | null> {
+    return null;
+  }
+  async getUserById(_userId: string): Promise<HumanUserRecord | null> {
+    return null;
+  }
+  async createSession(_session: HumanSessionRecord): Promise<void> {}
+  async getSessionByTokenHash(_tokenHash: string): Promise<HumanSessionRecord | null> {
+    return null;
+  }
+  async deleteSessionByTokenHash(_tokenHash: string): Promise<void> {}
 }

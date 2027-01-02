@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
-import { createOpenFeedbackApp } from "../app.js";
+import { createOpenFeedbackApp, type EmbeddedAppAssets } from "../app.js";
 import { NodeSqliteStorageAdapter } from "../storage/sqlite.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -25,6 +25,26 @@ for (const candidate of widgetCandidates) {
   }
 }
 
+// Resolve compiled @openfeedback/app SPA assets for embedded panel (/)
+const appDirCandidates = [
+  resolve(__dirname, "../../../app/dist"),
+  resolve(process.cwd(), "packages/app/dist"),
+];
+let appAssets: EmbeddedAppAssets | undefined;
+for (const dir of appDirCandidates) {
+  const indexPath = join(dir, "index.html");
+  const jsPath = join(dir, "assets/app.js");
+  const cssPath = join(dir, "assets/styles.css");
+  if (existsSync(indexPath) && existsSync(jsPath) && existsSync(cssPath)) {
+    appAssets = {
+      indexHtml: readFileSync(indexPath, "utf8"),
+      appJs: readFileSync(jsPath, "utf8"),
+      stylesCss: readFileSync(cssPath, "utf8"),
+    };
+    break;
+  }
+}
+
 const publicBaseUrl = process.env.PUBLIC_BASE_URL ?? `http://localhost:${port}`;
 const app = createOpenFeedbackApp({
   storage,
@@ -35,10 +55,11 @@ const app = createOpenFeedbackApp({
   retentionDays: Number(process.env.RETENTION_DAYS ?? 60),
   corsOrigin: process.env.CORS_ORIGIN ?? "*",
   widgetJsContent,
+  appAssets,
 });
 
 serve({ fetch: app.fetch, port }, (info) => {
   console.log(
-    `[OpenFeedback] Listening on http://localhost:${info.port} (DB: ${storage.getPath()} | MCP: /mcp | Metrics: /v1/metrics/overview | Widget: /widget.js)`
+    `[OpenFeedback] Listening on http://localhost:${info.port} (Panel: ${appAssets ? "/" : "disabled"} | DB: ${storage.getPath()} | MCP: /mcp | Widget: /widget.js)`
   );
 });
