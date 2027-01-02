@@ -16,6 +16,6 @@
     "test": "node -e \"console.log('mcp-schema: ok')\""
   },
   "dependencies": {
-    "zod": "^3.24.2"
+    "zod": "^4.6.6"
   }
 }
