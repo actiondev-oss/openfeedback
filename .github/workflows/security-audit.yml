@@ -1,0 +1,55 @@
+name: Security Audit & PR Firewall
+
+on:
+  pull_request:
+    branches: [main]
+  schedule:
+    # Weekly supply-chain audit every Monday at 08:00 UTC
+    - cron: "0 8 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pr-prompt-injection-guard:
+    name: PR Prompt-Injection & Hidden-Unicode Guard
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run PR Injection Firewall
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: node .github/scripts/pr-injection-guard.mjs
+
+  dependency-supply-chain-audit:
+    name: Dependency Audit (pnpm + Google OSV-Scanner)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Frozen Lockfile Integrity Check
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: pnpm Audit (High/Critical)
+        run: pnpm audit --audit-level=high
+
+      - name: Google OSV-Scanner (Lockfile Vulnerability Check)
+        uses: google/osv-scanner-action/osv-scanner-action@v2
+        with:
+          scan-args: |-
+            --lockfile=pnpm-lock.yaml

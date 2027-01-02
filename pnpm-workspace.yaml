@@ -1,2 +1,5 @@
 packages:
   - "packages/*"
+
+# Supply-chain defense: wait 3 days (4320 min) before installing newly published npm versions
+minimumReleaseAge: 4320

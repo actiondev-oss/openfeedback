@@ -16,4 +16,6 @@ ENV NODE_ENV=production
 ENV PORT=8787
 EXPOSE 8787
 
+USER node
+
 CMD ["node", "packages/server/dist/adapters/node.js"]
