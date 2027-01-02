@@ -925,3 +925,158 @@ test("RFC-0006: First-boot admin setup, HttpOnly session auth, lock 409, and emb
 
   storage.close();
 });
+
+test("RFC-0007 (Phase A): GET /mcp content negotiation, initialize.instructions, and Server Card JSON", async () => {
+  const storage = new NodeSqliteStorageAdapter(":memory:");
+  const app = createOpenFeedbackApp({
+    storage,
+    publicBaseUrl: "https://feedback.actiondev.com.br",
+  });
+
+  // 1. Browser Accept: text/html renders MCP Server Card HTML
+  const htmlRes = await app.request("/mcp", { headers: { Accept: "text/html" } });
+  assert.equal(htmlRes.status, 200);
+  assert.match(htmlRes.headers.get("content-type") ?? "", /text\/html/);
+  assert.match(await htmlRes.text(), /OpenFeedback MCP Endpoint/);
+
+  // 2. Agent Accept: application/json returns Server Card JSON
+  const jsonRes = await app.request("/mcp", { headers: { Accept: "application/json" } });
+  assert.equal(jsonRes.status, 200);
+  const card = (await jsonRes.json()) as {
+    protocolVersion: string;
+    instructions: string;
+    tools: unknown[];
+  };
+  assert.equal(card.protocolVersion, "2026-07-28");
+  assert.match(card.instructions, /CONSENT-FIRST IDENTITY/);
+  assert.ok(card.tools.length >= 6);
+
+  // 3. SSE Accept: text/event-stream returns 405 Method Not Allowed per Stateless MCP spec
+  const sseRes = await app.request("/mcp", { headers: { Accept: "text/event-stream" } });
+  assert.equal(sseRes.status, 405);
+
+  // 4. /.well-known/mcp/server-card.json works zero-auth
+  const wkRes = await app.request("/.well-known/mcp/server-card.json");
+  assert.equal(wkRes.status, 200);
+
+  // 5. POST /mcp initialize returns official instructions field
+  const initRes = await app.request("/mcp", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize" }),
+  });
+  assert.equal(initRes.status, 200);
+  const initJson = (await initRes.json()) as { result: { instructions: string } };
+  assert.match(initJson.result.instructions, /OWASP MCP06/);
+
+  storage.close();
+});
+
+test("RFC-0007 (Phase B): Privacy-by-default robots.txt, opt-in /f/:slug + JSON-LD + /llms.txt + Auto-IndexNow + isolated /mcp/public", async () => {
+  const storage = new NodeSqliteStorageAdapter(":memory:");
+  const { project } = await storage.createTenantAndProject({
+    email: "ops@actiondev.com.br",
+    orgName: "ActionDev",
+    projectName: "ActionDev",
+    siteOrigin: "https://actiondev.com.br",
+    retentionDays: 60,
+  });
+
+  const indexNowCalls: Array<{ url: string; body: string }> = [];
+  const fakeFetch: typeof fetch = async (url, init) => {
+    indexNowCalls.push({ url: String(url), body: String(init?.body ?? "") });
+    return new Response("OK", { status: 200 });
+  };
+
+  const app = createOpenFeedbackApp({
+    storage,
+    publicBaseUrl: "https://feedback.actiondev.com.br",
+    fetchFn: fakeFetch,
+  });
+
+  // 1. Privacy-by-default: robots.txt disallows all and /sitemap.xml returns 404
+  const robotsBefore = await app.request("/robots.txt");
+  assert.equal(robotsBefore.status, 200);
+  assert.match(await robotsBefore.text(), /Disallow: \//);
+  assert.equal((await app.request("/sitemap.xml")).status, 404);
+  assert.equal((await app.request("/f/actiondev")).status, 404);
+
+  // 2. Admin opts in to Public Discovery + Public Intake MCP + Auto-IndexNow
+  const patchRes = await app.request(`/v1/projects/${project.id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      publicSlug: "actiondev",
+      websiteUrl: "https://actiondev.com.br",
+      publicDescription: "Canal oficial de feedback da ActionDev via Web e agentes IA.",
+      publicDiscoveryEnabled: true,
+      publicIntakeMcpEnabled: true,
+      indexNowEnabled: true,
+    }),
+  });
+  assert.equal(patchRes.status, 200);
+  const { project: updated } = (await patchRes.json()) as {
+    project: { publicSlug: string; indexNowKey: string };
+  };
+  assert.equal(updated.publicSlug, "actiondev");
+  assert.match(updated.indexNowKey, /^[a-f0-9]{32}$/);
+
+  // 3. /robots.txt, /sitemap.xml, /llms.txt, /f/actiondev (JSON-LD), and /<key>.txt are now live
+  const robotsAfter = await app.request("/robots.txt");
+  assert.match(await robotsAfter.text(), /Sitemap: https:\/\/feedback\.actiondev\.com\.br\/sitemap\.xml/);
+
+  const sitemapRes = await app.request("/sitemap.xml");
+  assert.equal(sitemapRes.status, 200);
+  assert.match(await sitemapRes.text(), /\/f\/actiondev/);
+
+  const llmsRes = await app.request("/llms.txt");
+  assert.equal(llmsRes.status, 200);
+  assert.match(await llmsRes.text(), /\/mcp\/public\?slug=actiondev/);
+
+  const pageRes = await app.request("/f/actiondev");
+  assert.equal(pageRes.status, 200);
+  const pageHtml = await pageRes.text();
+  assert.match(pageHtml, /application\/ld\+json/);
+  assert.match(pageHtml, /Send Feedback to ActionDev/);
+
+  const keyFileRes = await app.request(`/${updated.indexNowKey}.txt`);
+  assert.equal(keyFileRes.status, 200);
+  assert.equal(await keyFileRes.text(), updated.indexNowKey);
+
+  // 4. Auto-IndexNow ping calls api.indexnow.org and enforces 6h cooldown
+  const ping1 = await app.request(`/v1/projects/${project.id}/indexnow/ping`, { method: "POST" });
+  assert.equal(ping1.status, 200);
+  assert.equal(indexNowCalls.length, 1);
+  assert.equal(indexNowCalls[0].url, "https://api.indexnow.org/indexnow");
+
+  const ping2 = await app.request(`/v1/projects/${project.id}/indexnow/ping`, { method: "POST" });
+  assert.equal(ping2.status, 429);
+
+  // 5. /mcp/public exposes ONLY submit_feedback + check_feedback_status and blocks list_friction_clusters
+  const pubToolsRes = await app.request("/mcp/public?slug=actiondev", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 301, method: "tools/list" }),
+  });
+  assert.equal(pubToolsRes.status, 200);
+  const pubTools = (await pubToolsRes.json()) as { result: { tools: Array<{ name: string }> } };
+  assert.deepEqual(
+    pubTools.result.tools.map((t) => t.name).sort(),
+    ["check_feedback_status", "submit_feedback"]
+  );
+
+  const blockedReadRes = await app.request("/mcp/public?slug=actiondev", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 302,
+      method: "tools/call",
+      params: { name: "list_friction_clusters", arguments: {} },
+    }),
+  });
+  const blockedJson = (await blockedReadRes.json()) as { error?: { code: number } };
+  assert.equal(blockedJson.error?.code, -32601);
+
+  storage.close();
+});

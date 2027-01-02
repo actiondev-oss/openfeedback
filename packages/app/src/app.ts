@@ -61,11 +61,20 @@ interface ProjectRow {
   publicWidgetKey: string;
   feedbackCount: number;
   clusterCount: number;
+  publicSlug?: string;
+  publicDiscoveryEnabled?: boolean;
+  publicIntakeMcpEnabled?: boolean;
+  publicDescription?: string;
+  websiteUrl?: string;
+  indexNowEnabled?: boolean;
+  indexNowKey?: string;
+  indexNowLastSubmittedAt?: string;
 }
 
 const root = document.getElementById("root")!;
 let authState: AuthStatus = { initialized: true, magicLinkEnabled: false, authenticated: false };
 let selectedClusterId: string | null = null;
+let selectedProjectId: string | null = null;
 let complianceMode = false;
 let windowDays = 14;
 
@@ -602,6 +611,72 @@ function renderOAuthAuthorize(): void {
 async function renderSettings(): Promise<void> {
   const res = await api<{ projects: ProjectRow[] }>("/v1/projects");
   const projects = res.data.projects ?? [];
+  const editing = selectedProjectId
+    ? projects.find((p) => p.id === selectedProjectId) ?? null
+    : null;
+
+  const discoveryCardHtml = editing
+    ? `
+      <div class="card">
+        <div class="page-header" style="margin-bottom:12px;">
+          <div>
+            <strong>Agent Discovery & Auto-IndexNow — ${esc(editing.name)}</strong>
+            <div class="subtitle">Opt-in public channel (/f/:slug, /llms.txt, JSON-LD, sitemap.xml) and automatic IndexNow.org submission.</div>
+          </div>
+          <button class="btn btn-sm" id="btn-close-proj">Close</button>
+        </div>
+        <div id="disc-msg"></div>
+        <form id="discovery-form">
+          <div class="row" style="margin-bottom:12px;">
+            <div class="form-group" style="flex:1;min-width:180px;margin:0;">
+              <label>Public Slug (e.g. actiondev -> /f/actiondev)</label>
+              <input class="input" name="publicSlug" value="${esc(editing.publicSlug ?? "")}" placeholder="actiondev" />
+            </div>
+            <div class="form-group" style="flex:1;min-width:220px;margin:0;">
+              <label>Official Website URL</label>
+              <input class="input" name="websiteUrl" type="url" value="${esc(editing.websiteUrl ?? "")}" placeholder="https://actiondev.com.br" />
+            </div>
+          </div>
+          <div class="form-group">
+            <label>Public Description (shown to Google, ChatGPT, Meta Muse & humans)</label>
+            <textarea class="textarea" name="publicDescription" rows="2" placeholder="Official product feedback & support channel...">${esc(editing.publicDescription ?? "")}</textarea>
+          </div>
+          <div class="row" style="margin-bottom:14px;">
+            <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
+              <input type="checkbox" name="publicDiscoveryEnabled" ${editing.publicDiscoveryEnabled ? "checked" : ""} />
+              Enable Public Discovery (/f/:slug, /llms.txt, sitemap.xml)
+            </label>
+            <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
+              <input type="checkbox" name="publicIntakeMcpEnabled" ${editing.publicIntakeMcpEnabled ? "checked" : ""} />
+              Enable Public Intake MCP (/mcp/public)
+            </label>
+            <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
+              <input type="checkbox" name="indexNowEnabled" ${editing.indexNowEnabled ? "checked" : ""} />
+              Enable Auto-IndexNow.org (Bing / ChatGPT Search)
+            </label>
+          </div>
+          <div class="row">
+            <button class="btn btn-primary" type="submit">Save Discovery Settings</button>
+            ${
+              editing.publicDiscoveryEnabled && editing.indexNowEnabled && editing.publicSlug
+                ? `<button class="btn" type="button" id="btn-ping-indexnow">Ping IndexNow.org Now</button>`
+                : ""
+            }
+            ${
+              editing.publicDiscoveryEnabled && editing.publicSlug
+                ? `<a class="btn btn-sm" href="/f/${esc(editing.publicSlug)}" target="_blank">Open /f/${esc(editing.publicSlug)}</a>`
+                : ""
+            }
+          </div>
+          ${
+            editing.indexNowKey
+              ? `<div class="subtitle" style="margin-top:10px;font-family:var(--font-mono);">IndexNow Key File: /${esc(editing.indexNowKey)}.txt${editing.indexNowLastSubmittedAt ? ` · Last ping: ${esc(editing.indexNowLastSubmittedAt)}` : ""}</div>`
+              : ""
+          }
+        </form>
+      </div>
+    `
+    : "";
 
   root.innerHTML = renderShell(
     "/settings",
@@ -609,9 +684,11 @@ async function renderSettings(): Promise<void> {
       <div class="page-header">
         <div>
           <h1>Settings & Projects</h1>
-          <p class="subtitle">Manage projects, public widget keys, and allowed CORS origins.</p>
+          <p class="subtitle">Manage projects, public widget keys, Agent Discovery, and Auto-IndexNow.</p>
         </div>
       </div>
+
+      ${discoveryCardHtml}
 
       <div class="card">
         <div class="kpi-label" style="margin-bottom:10px;">Create New Project</div>
@@ -629,9 +706,9 @@ async function renderSettings(): Promise<void> {
               <tr>
                 <th>Name</th>
                 <th>Public Widget Key</th>
-                <th>Allowed Origins</th>
+                <th>Discovery / IndexNow</th>
                 <th>Feedback</th>
-                <th>Clusters</th>
+                <th>Action</th>
               </tr>
             </thead>
             <tbody>
@@ -641,11 +718,14 @@ async function renderSettings(): Promise<void> {
                       .map(
                         (p) => `
                           <tr>
-                            <td><strong>${esc(p.name)}</strong></td>
+                            <td><strong>${esc(p.name)}</strong><div class="subtitle">${esc(p.allowedOrigins.join(", "))}</div></td>
                             <td style="font-family:var(--font-mono);font-size:12px;">${esc(p.publicWidgetKey)}</td>
-                            <td style="font-size:12px;">${esc(p.allowedOrigins.join(", "))}</td>
+                            <td>
+                              ${p.publicDiscoveryEnabled ? `<span class="badge badge-resolved">Public /f/${esc(p.publicSlug)}</span>` : `<span class="badge">Private</span>`}
+                              ${p.indexNowEnabled ? `<span class="badge badge-medium">IndexNow</span>` : ""}
+                            </td>
                             <td style="font-family:var(--font-mono);">${p.feedbackCount}</td>
-                            <td style="font-family:var(--font-mono);">${p.clusterCount}</td>
+                            <td><button class="btn btn-sm" data-edit-proj="${esc(p.id)}">Discovery & IndexNow</button></td>
                           </tr>`
                       )
                       .join("")
@@ -658,6 +738,54 @@ async function renderSettings(): Promise<void> {
     `
   );
   wireShellEvents();
+  root.querySelector("#btn-close-proj")?.addEventListener("click", () => {
+    selectedProjectId = null;
+    void renderSettings();
+  });
+  root.querySelectorAll<HTMLButtonElement>("[data-edit-proj]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      selectedProjectId = btn.dataset.editProj ?? null;
+      void renderSettings();
+    });
+  });
+  root.querySelector<HTMLFormElement>("#discovery-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!editing) return;
+    const form = e.currentTarget as HTMLFormElement;
+    const fd = new FormData(form);
+    const slugVal = String(fd.get("publicSlug") ?? "").trim();
+    const webVal = String(fd.get("websiteUrl") ?? "").trim();
+    const descVal = String(fd.get("publicDescription") ?? "").trim();
+    const patchRes = await api<{ error?: string }>(`/v1/projects/${encodeURIComponent(editing.id)}`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        publicSlug: slugVal || null,
+        websiteUrl: webVal || null,
+        publicDescription: descVal || null,
+        publicDiscoveryEnabled: fd.get("publicDiscoveryEnabled") === "on",
+        publicIntakeMcpEnabled: fd.get("publicIntakeMcpEnabled") === "on",
+        indexNowEnabled: fd.get("indexNowEnabled") === "on",
+      }),
+    });
+    if (!patchRes.ok) {
+      root.querySelector("#disc-msg")!.innerHTML = `<div class="alert alert-error">${esc(patchRes.data.error ?? "Failed to save")}</div>`;
+      return;
+    }
+    void renderSettings();
+  });
+  root.querySelector("#btn-ping-indexnow")?.addEventListener("click", async () => {
+    if (!editing) return;
+    const pingRes = await api<{ submitted?: boolean; status?: number; reason?: string; cooldownActive?: boolean }>(
+      `/v1/projects/${encodeURIComponent(editing.id)}/indexnow/ping`,
+      { method: "POST" }
+    );
+    const box = root.querySelector("#disc-msg")!;
+    if (pingRes.ok && pingRes.data.submitted) {
+      box.innerHTML = `<div class="alert alert-ok">IndexNow.org ping submitted (HTTP ${pingRes.data.status ?? 200})!</div>`;
+    } else {
+      box.innerHTML = `<div class="alert alert-error">${esc(pingRes.data.reason ?? (pingRes.data.cooldownActive ? "Cooldown active (6h)" : "Ping failed"))}</div>`;
+    }
+  });
   root.querySelector<HTMLFormElement>("#create-project-form")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const fd = new FormData(e.currentTarget as HTMLFormElement);

@@ -9,6 +9,7 @@ import type {
   TenantRecord,
 } from "@openfeedback/mcp-schema";
 import type { HumanSessionRecord, HumanUserRecord } from "../auth/human-auth.js";
+import { generateIndexNowKey } from "../discovery/index.js";
 import { sanitizeUrlPath, scrubPii } from "../privacy/pii-scrubber.js";
 import { scanPromptInjection } from "../security/prompt-firewall.js";
 import {
@@ -23,6 +24,7 @@ import type {
   MetricsOverview,
   MetricsTimeseriesPoint,
   ProjectSummary,
+  ProjectUpdatePatch,
   StorageAdapter,
   TenantScope,
 } from "./types.js";
@@ -564,17 +566,70 @@ export class MemoryStorageAdapter implements StorageAdapter {
 
   async updateProject(
     projectId: string,
-    patch: { name?: string; allowedOrigins?: string[] }
+    patch: ProjectUpdatePatch
   ): Promise<ProjectRecord | null> {
     const existing = this.projects.get(projectId);
     if (!existing) return null;
+    const nextIndexNowEnabled = patch.indexNowEnabled ?? existing.indexNowEnabled ?? false;
+    const nextIndexNowKey =
+      nextIndexNowEnabled && !existing.indexNowKey
+        ? generateIndexNowKey()
+        : existing.indexNowKey;
     const updated: ProjectRecord = {
       ...existing,
       name: patch.name?.trim() || existing.name,
       allowedOrigins: patch.allowedOrigins ?? existing.allowedOrigins,
+      publicSlug:
+        patch.publicSlug === undefined
+          ? existing.publicSlug
+          : patch.publicSlug === null
+            ? undefined
+            : slugify(patch.publicSlug),
+      publicDiscoveryEnabled:
+        patch.publicDiscoveryEnabled ?? existing.publicDiscoveryEnabled ?? false,
+      publicIntakeMcpEnabled:
+        patch.publicIntakeMcpEnabled ?? existing.publicIntakeMcpEnabled ?? false,
+      publicDescription:
+        patch.publicDescription === undefined
+          ? existing.publicDescription
+          : patch.publicDescription ?? undefined,
+      websiteUrl:
+        patch.websiteUrl === undefined
+          ? existing.websiteUrl
+          : patch.websiteUrl ?? undefined,
+      indexNowEnabled: nextIndexNowEnabled,
+      indexNowKey: nextIndexNowKey,
     };
     this.projects.set(projectId, updated);
     return updated;
+  }
+
+  async getProjectByPublicSlug(slug: string): Promise<ProjectRecord | null> {
+    const norm = slug.toLowerCase().trim();
+    for (const p of this.projects.values()) {
+      if (p.publicDiscoveryEnabled && p.publicSlug?.toLowerCase() === norm) return p;
+    }
+    return null;
+  }
+
+  async getProjectByIndexNowKey(key: string): Promise<ProjectRecord | null> {
+    const norm = key.trim();
+    for (const p of this.projects.values()) {
+      if (p.indexNowEnabled && p.indexNowKey === norm) return p;
+    }
+    return null;
+  }
+
+  async listPublicDiscoveryProjects(): Promise<ProjectRecord[]> {
+    return Array.from(this.projects.values()).filter(
+      (p) => Boolean(p.publicDiscoveryEnabled && p.publicSlug)
+    );
+  }
+
+  async markIndexNowSubmitted(projectId: string, submittedAtIso: string): Promise<void> {
+    const existing = this.projects.get(projectId);
+    if (!existing) return;
+    this.projects.set(projectId, { ...existing, indexNowLastSubmittedAt: submittedAtIso });
   }
 
   async countUsers(): Promise<number> {

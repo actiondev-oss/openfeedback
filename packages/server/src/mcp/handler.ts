@@ -7,8 +7,12 @@ import {
   SubmitFeedbackInputSchema,
   UpdateClusterStatusInputSchema,
 } from "@openfeedback/mcp-schema";
+import {
+  MCP_SERVER_INSTRUCTIONS,
+  PUBLIC_INTAKE_TOOL_NAMES,
+} from "../discovery/index.js";
 import { classifySensitivity } from "../security/sensitivity-classifier.js";
-import type { StorageAdapter } from "../storage/types.js";
+import type { StorageAdapter, TenantScope } from "../storage/types.js";
 
 export interface JsonRpcRequest {
   jsonrpc: "2.0";
@@ -29,6 +33,8 @@ export interface McpHandlerConfig {
   retentionDays: number;
   serverName?: string;
   serverVersion?: string;
+  mode?: "admin" | "public_intake";
+  scope?: TenantScope;
 }
 
 function ok(id: string | number | null, result: unknown): JsonRpcResponse {
@@ -71,6 +77,7 @@ export async function handleMcpRequest(
           name: cfg.serverName ?? "openfeedback-mcp",
           version: cfg.serverVersion ?? "0.1.0",
         },
+        instructions: MCP_SERVER_INSTRUCTIONS,
       });
 
     case "ping":
@@ -79,12 +86,25 @@ export async function handleMcpRequest(
     case "notifications/initialized":
       return ok(id, {});
 
-    case "tools/list":
-      return ok(id, { tools: MCP_TOOL_DEFINITIONS });
+    case "tools/list": {
+      const tools =
+        cfg.mode === "public_intake"
+          ? MCP_TOOL_DEFINITIONS.filter((t) => PUBLIC_INTAKE_TOOL_NAMES.has(t.name))
+          : MCP_TOOL_DEFINITIONS;
+      return ok(id, { tools });
+    }
 
     case "tools/call": {
       const name = String(req.params?.name ?? "");
       const args = (req.params?.arguments ?? {}) as Record<string, unknown>;
+
+      if (cfg.mode === "public_intake" && !PUBLIC_INTAKE_TOOL_NAMES.has(name)) {
+        return err(
+          id,
+          -32601,
+          `Tool '${name}' is not available on the public intake MCP endpoint. Authenticate via OAuth 2.1 on /mcp.`
+        );
+      }
 
       try {
         switch (name) {
@@ -163,7 +183,7 @@ export async function handleMcpRequest(
             }
 
             const { item, cluster, protocolCode, claimSecret } =
-              await cfg.storage.ingestFeedback(parsed, cfg.retentionDays);
+              await cfg.storage.ingestFeedback(parsed, cfg.retentionDays, cfg.scope);
             return ok(
               id,
               toolResult({
