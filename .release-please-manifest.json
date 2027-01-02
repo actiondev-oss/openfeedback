@@ -1,7 +1,7 @@
 {
-  ".": "0.1.0",
-  "packages/db": "0.1.0",
-  "packages/mcp-schema": "0.1.0",
-  "packages/server": "0.1.0",
-  "packages/widget": "0.1.0"
+  ".": "0.1.1",
+  "packages/db": "0.1.1",
+  "packages/mcp-schema": "0.1.1",
+  "packages/server": "0.1.1",
+  "packages/widget": "0.1.1"
 }
