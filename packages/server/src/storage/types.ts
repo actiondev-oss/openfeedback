@@ -16,10 +16,42 @@ export interface TenantScope {
 
 export interface ListClustersFilter {
   scope?: TenantScope;
+  projectId?: string;
   status?: ClusterStatus;
   severity?: FeedbackSeverity;
   limit: number;
   sinceDays: number;
+}
+
+export interface MetricsOverview {
+  totalFeedback: number;
+  totalClusters: number;
+  openClusters: number;
+  inSprintClusters: number;
+  resolvedClusters: number;
+  wontFixClusters: number;
+  resolutionRate: number;
+  avgResolutionHours: number | null;
+  piiRedactedTotal: number;
+  quarantinedCount: number;
+  optInCount: number;
+  byChannel: Record<string, number>;
+  bySeverity: Record<string, number>;
+  byCategory: Record<string, number>;
+  byStatus: Record<string, number>;
+}
+
+export interface MetricsTimeseriesPoint {
+  date: string;
+  reports: number;
+  resolved: number;
+  piiRedactions: number;
+  quarantined: number;
+}
+
+export interface ProjectSummary extends ProjectRecord {
+  feedbackCount: number;
+  clusterCount: number;
 }
 
 export interface StorageAdapter {
@@ -65,4 +97,13 @@ export interface StorageAdapter {
   getProjectById(projectId: string): Promise<ProjectRecord | null>;
   getProjectByWidgetKey(publicWidgetKey: string): Promise<ProjectRecord | null>;
   countFeedbackForProject(projectId: string): Promise<number>;
+
+  // Dashboard Metrics & Project Management (RFC-0007)
+  getMetricsOverview(projectId?: string): Promise<MetricsOverview>;
+  getMetricsTimeseries(days: number, projectId?: string): Promise<MetricsTimeseriesPoint[]>;
+  listProjects(): Promise<ProjectSummary[]>;
+  updateProject(
+    projectId: string,
+    patch: { name?: string; allowedOrigins?: string[] }
+  ): Promise<ProjectRecord | null>;
 }

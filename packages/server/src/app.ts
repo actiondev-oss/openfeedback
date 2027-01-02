@@ -1,10 +1,13 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import {
+  ClusterStatusSchema,
+  FeedbackSeveritySchema,
   StartOnboardingInputSchema,
   SubmitFeedbackInputSchema,
   VerifyOnboardingInputSchema,
 } from "@openfeedback/mcp-schema";
+import { z } from "zod";
 import {
   OAuth21Service,
   OAuthApproveSchema,
@@ -28,7 +31,19 @@ export interface OpenFeedbackAppConfig {
   retentionDays?: number;
   corsOrigin?: string;
   hashPepper?: string;
+  widgetJsContent?: string;
 }
+
+const PatchClusterBodySchema = z.object({
+  status: ClusterStatusSchema,
+  prOrCommitUrl: z.string().url().optional(),
+  notes: z.string().max(2000).optional(),
+});
+
+const PatchProjectBodySchema = z.object({
+  name: z.string().min(1).max(120).optional(),
+  allowedOrigins: z.array(z.string().min(1).max(255)).max(50).optional(),
+});
 
 export function createOpenFeedbackApp(config: OpenFeedbackAppConfig = {}) {
   const app = new Hono();
@@ -59,7 +74,7 @@ export function createOpenFeedbackApp(config: OpenFeedbackAppConfig = {}) {
     "*",
     cors({
       origin: config.corsOrigin ?? "*",
-      allowMethods: ["GET", "POST", "OPTIONS"],
+      allowMethods: ["GET", "POST", "PATCH", "OPTIONS"],
       allowHeaders: [
         "Content-Type",
         "Authorization",
@@ -68,6 +83,22 @@ export function createOpenFeedbackApp(config: OpenFeedbackAppConfig = {}) {
       ],
     })
   );
+
+  const checkAdminAuth = (c: Context): Response | null => {
+    if (!config.apiBearerToken) return null;
+    const auth = c.req.header("Authorization") ?? "";
+    const bearer = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+    const isStaticMatch = bearer === config.apiBearerToken;
+    const isOAuthMatch = bearer ? Boolean(oauth.verifyAccessToken(bearer)) : false;
+    if (!isStaticMatch && !isOAuthMatch) {
+      c.header(
+        "WWW-Authenticate",
+        `Bearer resource_metadata="${publicBaseUrl}/.well-known/oauth-protected-resource"`
+      );
+      return c.json({ error: "Unauthorized" }, 401);
+    }
+    return null;
+  };
 
   // Health & Status
   app.get("/health", (c) =>
@@ -244,22 +275,151 @@ export function createOpenFeedbackApp(config: OpenFeedbackAppConfig = {}) {
     }
   });
 
+  // Same-origin compiled @openfeedback/widget bundle (RFC-0007)
+  app.get("/widget.js", (c) => {
+    if (!config.widgetJsContent) {
+      return c.text("// @openfeedback/widget bundle not configured on this server\n", 404, {
+        "Content-Type": "application/javascript; charset=utf-8",
+      });
+    }
+    return c.text(config.widgetJsContent, 200, {
+      "Content-Type": "application/javascript; charset=utf-8",
+      "Cache-Control": "public, max-age=300",
+    });
+  });
+
+  // Dashboard Metrics & Management API (RFC-0007)
+  app.get("/v1/metrics/overview", async (c) => {
+    const denied = checkAdminAuth(c);
+    if (denied) return denied;
+    const projectId = c.req.query("projectId") || undefined;
+    const overview = await storage.getMetricsOverview(projectId);
+    return c.json(overview, 200);
+  });
+
+  app.get("/v1/metrics/timeseries", async (c) => {
+    const denied = checkAdminAuth(c);
+    if (denied) return denied;
+    const rawDays = Number(c.req.query("days") ?? 30);
+    const days = Number.isFinite(rawDays) ? Math.max(1, Math.min(90, Math.floor(rawDays))) : 30;
+    const projectId = c.req.query("projectId") || undefined;
+    const points = await storage.getMetricsTimeseries(days, projectId);
+    return c.json({ days, projectId: projectId ?? null, points }, 200);
+  });
+
+  app.get("/v1/clusters", async (c) => {
+    const denied = checkAdminAuth(c);
+    if (denied) return denied;
+    const statusParam = c.req.query("status");
+    const severityParam = c.req.query("severity");
+    const projectId = c.req.query("projectId") || undefined;
+    const rawSince = Number(c.req.query("sinceDays") ?? 30);
+    const rawLimit = Number(c.req.query("limit") ?? 50);
+
+    const status = statusParam ? ClusterStatusSchema.safeParse(statusParam) : null;
+    if (status && !status.success) {
+      return c.json({ error: "Invalid status filter" }, 400);
+    }
+    const severity = severityParam ? FeedbackSeveritySchema.safeParse(severityParam) : null;
+    if (severity && !severity.success) {
+      return c.json({ error: "Invalid severity filter" }, 400);
+    }
+
+    const clusters = await storage.listClusters({
+      projectId,
+      status: status?.success ? status.data : undefined,
+      severity: severity?.success ? severity.data : undefined,
+      sinceDays: Number.isFinite(rawSince) ? Math.max(1, Math.min(365, Math.floor(rawSince))) : 30,
+      limit: Number.isFinite(rawLimit) ? Math.max(1, Math.min(200, Math.floor(rawLimit))) : 50,
+    });
+    return c.json({ count: clusters.length, clusters }, 200);
+  });
+
+  app.get("/v1/clusters/:id", async (c) => {
+    const denied = checkAdminAuth(c);
+    if (denied) return denied;
+    const id = c.req.param("id");
+    const cluster = await storage.getCluster(id);
+    if (!cluster) return c.json({ error: "Cluster not found" }, 404);
+    const items = await storage.getClusterItems(id, 50);
+
+    // OWASP MCP06 data-channel separation
+    const trustedTelemetry = items.map((item) => ({
+      feedbackId: item.id,
+      createdAt: item.createdAt,
+      channel: item.channel,
+      severity: item.severity,
+      routeOrFeature: item.routeOrFeature,
+      domAnchor: item.domAnchor,
+      consoleErrors: item.consoleErrors,
+      networkTraces: item.networkTraces,
+      breadcrumbs: item.breadcrumbs,
+      piiRedactedCount: item.piiRedactedCount,
+      injectionRiskScore: item.injectionRiskScore ?? 0,
+      quarantined: Boolean(item.quarantined),
+    }));
+
+    const untrustedUserReports = items.map((item) => ({
+      feedbackId: item.id,
+      createdAt: item.createdAt,
+      channel: item.channel,
+      quarantined: Boolean(item.quarantined),
+      summary: item.sanitizedSummary,
+    }));
+
+    return c.json({ cluster, trustedTelemetry, untrustedUserReports }, 200);
+  });
+
+  app.patch("/v1/clusters/:id", async (c) => {
+    const denied = checkAdminAuth(c);
+    if (denied) return denied;
+    const id = c.req.param("id");
+    try {
+      const parsed = PatchClusterBodySchema.parse(await c.req.json());
+      const updated = await storage.updateClusterStatus(
+        id,
+        parsed.status,
+        parsed.prOrCommitUrl,
+        parsed.notes
+      );
+      if (!updated) return c.json({ error: "Cluster not found" }, 404);
+      return c.json({ updated: true, cluster: updated }, 200);
+    } catch (e) {
+      return c.json(
+        { error: "Invalid cluster update payload", details: e instanceof Error ? e.message : String(e) },
+        400
+      );
+    }
+  });
+
+  app.get("/v1/projects", async (c) => {
+    const denied = checkAdminAuth(c);
+    if (denied) return denied;
+    const projects = await storage.listProjects();
+    return c.json({ count: projects.length, projects }, 200);
+  });
+
+  app.patch("/v1/projects/:id", async (c) => {
+    const denied = checkAdminAuth(c);
+    if (denied) return denied;
+    const id = c.req.param("id");
+    try {
+      const parsed = PatchProjectBodySchema.parse(await c.req.json());
+      const updated = await storage.updateProject(id, parsed);
+      if (!updated) return c.json({ error: "Project not found" }, 404);
+      return c.json({ updated: true, project: updated }, 200);
+    } catch (e) {
+      return c.json(
+        { error: "Invalid project update payload", details: e instanceof Error ? e.message : String(e) },
+        400
+      );
+    }
+  });
+
   // Operational Bidirectional MCP Stateless Streamable HTTP Endpoint
   app.post("/mcp", async (c) => {
-    const auth = c.req.header("Authorization") ?? "";
-    const bearer = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
-
-    if (config.apiBearerToken) {
-      const isStaticMatch = bearer === config.apiBearerToken;
-      const isOAuthMatch = bearer ? Boolean(oauth.verifyAccessToken(bearer)) : false;
-      if (!isStaticMatch && !isOAuthMatch) {
-        c.header(
-          "WWW-Authenticate",
-          `Bearer resource_metadata="${publicBaseUrl}/.well-known/oauth-protected-resource"`
-        );
-        return c.json({ error: "Unauthorized" }, 401);
-      }
-    }
+    const denied = checkAdminAuth(c);
+    if (denied) return denied;
 
     let payload: JsonRpcRequest;
     try {

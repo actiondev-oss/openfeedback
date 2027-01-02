@@ -22,7 +22,14 @@ import type {
   TenantRecord,
 } from "@openfeedback/mcp-schema";
 import { sanitizeUrlPath, scrubPii } from "../privacy/pii-scrubber.js";
-import type { ListClustersFilter, StorageAdapter, TenantScope } from "./types.js";
+import type {
+  ListClustersFilter,
+  MetricsOverview,
+  MetricsTimeseriesPoint,
+  ProjectSummary,
+  StorageAdapter,
+  TenantScope,
+} from "./types.js";
 
 export type D1DatabaseLike = Parameters<typeof drizzle>[0];
 
@@ -314,6 +321,8 @@ export class D1DrizzleStorageAdapter implements StorageAdapter {
     if (filter.scope) {
       conditions.push(eq(frictionClusters.tenantId, filter.scope.tenantId));
       conditions.push(eq(frictionClusters.projectId, filter.scope.projectId));
+    } else if (filter.projectId) {
+      conditions.push(eq(frictionClusters.projectId, filter.projectId));
     }
     if (filter.status) conditions.push(eq(frictionClusters.status, filter.status));
     if (filter.severity) conditions.push(eq(frictionClusters.severity, filter.severity));
@@ -686,5 +695,144 @@ export class D1DrizzleStorageAdapter implements StorageAdapter {
         )
       );
     return Number(rows[0]?.count ?? 0);
+  }
+
+  async getMetricsOverview(projectId?: string): Promise<MetricsOverview> {
+    const nowIso = new Date().toISOString();
+    const itemConditions = [gte(feedbackItems.expiresAt, nowIso)];
+    if (projectId) itemConditions.push(eq(feedbackItems.projectId, projectId));
+    const itemRows = await this.db
+      .select()
+      .from(feedbackItems)
+      .where(and(...itemConditions));
+
+    const clusterRows = projectId
+      ? await this.db
+          .select()
+          .from(frictionClusters)
+          .where(eq(frictionClusters.projectId, projectId))
+      : await this.db.select().from(frictionClusters);
+
+    const byChannel: Record<string, number> = {};
+    const bySeverity: Record<string, number> = {};
+    const byCategory: Record<string, number> = {};
+    const byStatus: Record<string, number> = {};
+
+    let piiRedactedTotal = 0;
+    let optInCount = 0;
+
+    for (const item of itemRows) {
+      byChannel[item.channel] = (byChannel[item.channel] ?? 0) + 1;
+      bySeverity[item.severity] = (bySeverity[item.severity] ?? 0) + 1;
+      byCategory[item.category] = (byCategory[item.category] ?? 0) + 1;
+      piiRedactedTotal += Number(item.piiRedactedCount ?? 0);
+      if (item.optInFollowup) optInCount += 1;
+    }
+
+    let openClusters = 0;
+    let inSprintClusters = 0;
+    let resolvedClusters = 0;
+    let wontFixClusters = 0;
+
+    for (const c of clusterRows) {
+      byStatus[c.status] = (byStatus[c.status] ?? 0) + 1;
+      if (c.status === "open") openClusters += 1;
+      else if (c.status === "in_sprint") inSprintClusters += 1;
+      else if (c.status === "resolved") resolvedClusters += 1;
+      else if (c.status === "wont_fix") wontFixClusters += 1;
+    }
+
+    const totalClusters = clusterRows.length;
+    const resolutionRate =
+      totalClusters > 0 ? Number(((resolvedClusters / totalClusters) * 100).toFixed(1)) : 0;
+
+    return {
+      totalFeedback: itemRows.length,
+      totalClusters,
+      openClusters,
+      inSprintClusters,
+      resolvedClusters,
+      wontFixClusters,
+      resolutionRate,
+      avgResolutionHours: null,
+      piiRedactedTotal,
+      quarantinedCount: 0,
+      optInCount,
+      byChannel,
+      bySeverity,
+      byCategory,
+      byStatus,
+    };
+  }
+
+  async getMetricsTimeseries(days: number, projectId?: string): Promise<MetricsTimeseriesPoint[]> {
+    const safeDays = Math.max(1, Math.min(90, Math.floor(days)));
+    const buckets = new Map<string, MetricsTimeseriesPoint>();
+    for (let i = safeDays - 1; i >= 0; i -= 1) {
+      const d = new Date(Date.now() - i * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+      buckets.set(d, { date: d, reports: 0, resolved: 0, piiRedactions: 0, quarantined: 0 });
+    }
+
+    const cutoffIso = new Date(Date.now() - safeDays * 24 * 60 * 60 * 1000).toISOString();
+    const conds = [gte(feedbackItems.createdAt, cutoffIso)];
+    if (projectId) conds.push(eq(feedbackItems.projectId, projectId));
+    const rows = await this.db
+      .select()
+      .from(feedbackItems)
+      .where(and(...conds));
+
+    for (const r of rows) {
+      const b = buckets.get(r.createdAt.slice(0, 10));
+      if (!b) continue;
+      b.reports += 1;
+      b.piiRedactions += Number(r.piiRedactedCount ?? 0);
+    }
+
+    return Array.from(buckets.values());
+  }
+
+  async listProjects(): Promise<ProjectSummary[]> {
+    const rows = await this.db.select().from(projects).orderBy(desc(projects.createdAt));
+    const results: ProjectSummary[] = [];
+    for (const r of rows) {
+      const feedbackCount = await this.countFeedbackForProject(r.id);
+      const clRows = await this.db
+        .select({ count: sql<number>`count(*)` })
+        .from(frictionClusters)
+        .where(eq(frictionClusters.projectId, r.id));
+      results.push({
+        id: r.id,
+        tenantId: r.tenantId,
+        name: r.name,
+        allowedOrigins: parseJson<string[]>(r.allowedOriginsJson, []),
+        publicWidgetKey: r.publicWidgetKey,
+        createdAt: r.createdAt,
+        feedbackCount,
+        clusterCount: Number(clRows[0]?.count ?? 0),
+      });
+    }
+    return results;
+  }
+
+  async updateProject(
+    projectId: string,
+    patch: { name?: string; allowedOrigins?: string[] }
+  ): Promise<ProjectRecord | null> {
+    const existing = await this.getProjectById(projectId);
+    if (!existing) return null;
+    const nextName = patch.name?.trim() || existing.name;
+    const nextOrigins = patch.allowedOrigins ?? existing.allowedOrigins;
+    await this.db
+      .update(projects)
+      .set({
+        name: nextName,
+        allowedOriginsJson: JSON.stringify(nextOrigins),
+      })
+      .where(eq(projects.id, projectId));
+    return {
+      ...existing,
+      name: nextName,
+      allowedOrigins: nextOrigins,
+    };
   }
 }
