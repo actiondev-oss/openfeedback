@@ -7,10 +7,22 @@ Following standard open-source engineering practice (Rust, MCP, Kubernetes, Reac
 
 ---
 
-## RFC Index
+## Complete End-to-End Product Map (RFC-0001 → RFC-0006)
 
-| RFC | Title | Status | Code Reference |
+| RFC | Pillar / Scope | Status | Code Reference |
 | :---: | :--- | :---: | :--- |
 | **[RFC-0001](./0001-agent-native-onboarding-handoff.md)** | Multi-Tenant Auto-Setup (`/mcp/onboarding`) & `AgentHandoffEnvelope` | **Implemented** | `packages/mcp-schema/src/onboarding.ts`, `packages/server/src/onboarding/service.ts`, `packages/db/src/schema.ts` |
-| **[RFC-0002](./0002-identity-anonymity-and-sensitive-channels.md)** | Identity Modes (`identified`, `pseudonymous`, `anonymous`) & Sensitive Compliance Channels | **Accepted** | *Next in Wave 1* |
-| **[RFC-0003](./0003-sleep-agent-byollm-finops-and-routing.md)** | `OpenFeedbackSleepHarness`, BYO-LLM, Daily FinOps Budget & Natural-Language Routing Rules | **Accepted** | *Planned in Wave 2* |
+| **[RFC-0002](./0002-identity-anonymity-and-sensitive-channels.md)** | Identity Modes (`identified`, `pseudonymous`, `anonymous`) & Sensitive Compliance Channels | **Accepted** | *Wave 1 — Next* |
+| **[RFC-0003](./0003-sleep-agent-byollm-finops-and-routing.md)** | `OpenFeedbackSleepHarness`, BYO-LLM, Daily FinOps & Natural-Language Routing Rules | **Accepted** | *Wave 2* |
+| **[RFC-0004](./0004-forensic-capture-and-headless-widget.md)** | Forensic Context Capture (`ForensicRingBuffer`, Highlight/Blackout, Voice & Headless API) | **Partially Implemented** | `packages/widget/src/forensics.ts`, `packages/widget/src/index.ts` |
+| **[RFC-0005](./0005-security-owasp-mcp06-and-oauth21.md)** | Security & Privacy (Double PII Scrubbing, OWASP MCP06 Firewall, OAuth 2.1 PKCE + DCR, LGPD TTL) | **Implemented** | `packages/server/src/privacy/pii-scrubber.ts`, `packages/server/src/security/prompt-firewall.ts`, `packages/server/src/auth/oauth21.ts` |
+| **[RFC-0006](./0006-package-distribution-npm-and-ghcr.md)** | Package Distribution (`pnpm`/npm publishing, `./headless`, GHCR Docker & Multi-Cloud) | **Accepted** | *Wave 1 — Next* |
+
+---
+
+## Implementation Order (One RFC at a Time)
+
+1. **RFC-0001** *(Done)* + **RFC-0005** *(Done)* + **RFC-0004 Core** *(Done)* — Core engine, forensic ring buffer, security firewall, OAuth 2.1 PKCE, and D1 persistence.
+2. **RFC-0002** *(Next)* — Identity modes (`identified` / `pseudonymous` / `anonymous`), `IDENTITY_CONSENT_REQUIRED` handoff, `check_feedback_status` blind protocol, and `restricted_compliance` isolation.
+3. **RFC-0006** *(Next)* — Package manifests (`files`, `publishConfig`, `./headless` export) + automated `publish-npm` and `publish-ghcr` workflows in `release-please.yml`.
+4. **RFC-0003** *(Wave 2)* — `OpenFeedbackSleepHarness` (Vercel AI SDK BYO-LLM, AES-256-GCM key encryption, `TokenBudgetGuard`, `actionable_people`, and compiled `routing_rules`).
