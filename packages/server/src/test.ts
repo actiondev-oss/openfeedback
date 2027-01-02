@@ -833,3 +833,95 @@ test("RFC-0002: Pseudonymous blind protocol status check via MCP and REST", asyn
 
   storage.close();
 });
+
+test("RFC-0006: First-boot admin setup, HttpOnly session auth, lock 409, and embedded SPA fallback", async () => {
+  const storage = new NodeSqliteStorageAdapter(":memory:");
+  const app = createOpenFeedbackApp({
+    storage,
+    appAssets: {
+      indexHtml: "<!doctype html><html><body><div id='root'>OpenFeedback</div></body></html>",
+      appJs: "console.log('app');",
+      stylesCss: "body{background:#0b0b10;}",
+    },
+  });
+
+  // 1. Fresh instance reports initialized: false and serves SPA HTML on /
+  const statusBefore = await app.request("/v1/auth/status");
+  assert.equal(statusBefore.status, 200);
+  const statusBeforeJson = (await statusBefore.json()) as { initialized: boolean; authenticated: boolean };
+  assert.equal(statusBeforeJson.initialized, false);
+  assert.equal(statusBeforeJson.authenticated, false);
+
+  const spaRes = await app.request("/clusters");
+  assert.equal(spaRes.status, 200);
+  assert.match(spaRes.headers.get("content-type") ?? "", /text\/html/);
+
+  // 2. First-boot setup creates admin + sets HttpOnly of_session cookie
+  const setupRes = await app.request("/v1/auth/setup", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      name: "Lucas Argate",
+      email: "lucas@actiondev.com.br",
+      password: "super-strong-password-2027",
+      orgName: "ActionDev",
+      projectName: "ActionDev Site",
+      siteOrigin: "https://actiondev.com.br",
+    }),
+  });
+  assert.equal(setupRes.status, 201);
+  const setCookie = setupRes.headers.get("set-cookie") ?? "";
+  assert.match(setCookie, /of_session=/);
+  assert.match(setCookie, /HttpOnly/);
+  const cookiePair = setCookie.split(";")[0];
+
+  // 3. Second setup attempt is permanently locked with 409 Conflict
+  const secondSetup = await app.request("/v1/auth/setup", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      name: "Attacker",
+      email: "evil@example.com",
+      password: "attacker-password-123",
+      orgName: "Evil",
+      projectName: "Evil",
+      siteOrigin: "https://evil.example.com",
+    }),
+  });
+  assert.equal(secondSetup.status, 409);
+
+  // 4. Unauthenticated /v1/metrics/overview is now blocked (401); cookie unlocks it (200)
+  const unauthRes = await app.request("/v1/metrics/overview");
+  assert.equal(unauthRes.status, 401);
+
+  const authRes = await app.request("/v1/metrics/overview", {
+    headers: { Cookie: cookiePair },
+  });
+  assert.equal(authRes.status, 200);
+
+  // 5. Logout invalidates session cookie
+  const logoutRes = await app.request("/v1/auth/logout", {
+    method: "POST",
+    headers: { Cookie: cookiePair },
+  });
+  assert.equal(logoutRes.status, 200);
+
+  const afterLogout = await app.request("/v1/auth/me", {
+    headers: { Cookie: cookiePair },
+  });
+  assert.equal(afterLogout.status, 401);
+
+  // 6. Login with valid password issues new session
+  const loginRes = await app.request("/v1/auth/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      email: "lucas@actiondev.com.br",
+      password: "super-strong-password-2027",
+    }),
+  });
+  assert.equal(loginRes.status, 200);
+  assert.match(loginRes.headers.get("set-cookie") ?? "", /of_session=/);
+
+  storage.close();
+});

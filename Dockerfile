@@ -7,6 +7,7 @@ COPY packages/mcp-schema/package.json packages/mcp-schema/
 COPY packages/db/package.json packages/db/
 COPY packages/server/package.json packages/server/
 COPY packages/widget/package.json packages/widget/
+COPY packages/app/package.json packages/app/
 
 RUN pnpm install --frozen-lockfile --ignore-scripts
 

@@ -15,6 +15,7 @@ import type {
   SubmitFeedbackInput,
   TenantRecord,
 } from "@openfeedback/mcp-schema";
+import type { HumanSessionRecord, HumanUserRecord } from "../auth/human-auth.js";
 import { sanitizeUrlPath, scrubPii } from "../privacy/pii-scrubber.js";
 import { scanPromptInjection } from "../security/prompt-firewall.js";
 import {
@@ -194,6 +195,25 @@ export class NodeSqliteStorageAdapter implements StorageAdapter {
         reporter_display_name TEXT,
         created_at TEXT NOT NULL,
         expires_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS human_users (
+        id TEXT PRIMARY KEY,
+        email TEXT NOT NULL UNIQUE,
+        name TEXT NOT NULL,
+        password_hash TEXT NOT NULL,
+        tenant_id TEXT NOT NULL,
+        role TEXT NOT NULL DEFAULT 'owner',
+        compliance_clearance INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS human_sessions (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES human_users(id) ON DELETE CASCADE,
+        token_hash TEXT NOT NULL UNIQUE,
+        expires_at TEXT NOT NULL,
+        created_at TEXT NOT NULL
       );
 
       CREATE INDEX IF NOT EXISTS idx_clusters_tenant_project ON friction_clusters(tenant_id, project_id);
@@ -1054,6 +1074,36 @@ export class NodeSqliteStorageAdapter implements StorageAdapter {
     });
   }
 
+  async createProject(params: {
+    tenantId: string;
+    name: string;
+    allowedOrigins: string[];
+  }): Promise<ProjectRecord> {
+    const projectId = makeId("prj");
+    const publicWidgetKey = `of_pub_${Math.random().toString(36).slice(2, 12)}${Math.random().toString(36).slice(2, 10)}`;
+    const nowIso = new Date().toISOString();
+    this.db
+      .prepare(
+        "INSERT INTO projects (id, tenant_id, name, allowed_origins_json, public_widget_key, created_at) VALUES (?, ?, ?, ?, ?, ?)"
+      )
+      .run(
+        projectId,
+        params.tenantId,
+        params.name.trim(),
+        JSON.stringify(params.allowedOrigins),
+        publicWidgetKey,
+        nowIso
+      );
+    return {
+      id: projectId,
+      tenantId: params.tenantId,
+      name: params.name.trim(),
+      allowedOrigins: params.allowedOrigins,
+      publicWidgetKey,
+      createdAt: nowIso,
+    };
+  }
+
   async updateProject(
     projectId: string,
     patch: { name?: string; allowedOrigins?: string[] }
@@ -1073,5 +1123,88 @@ export class NodeSqliteStorageAdapter implements StorageAdapter {
       name: nextName,
       allowedOrigins: nextOrigins,
     };
+  }
+
+  async countUsers(): Promise<number> {
+    const row = this.db.prepare("SELECT COUNT(*) AS cnt FROM human_users").get() as
+      | { cnt?: number }
+      | undefined;
+    return Number(row?.cnt ?? 0);
+  }
+
+  async createUser(user: HumanUserRecord): Promise<void> {
+    this.db
+      .prepare(
+        `INSERT INTO human_users (
+          id, email, name, password_hash, tenant_id, role, compliance_clearance, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        user.id,
+        user.email.toLowerCase().trim(),
+        user.name,
+        user.passwordHash,
+        user.tenantId,
+        user.role,
+        user.complianceClearance ? 1 : 0,
+        user.createdAt
+      );
+  }
+
+  private mapUser(r: Record<string, unknown>): HumanUserRecord {
+    return {
+      id: String(r.id),
+      email: String(r.email),
+      name: String(r.name),
+      passwordHash: String(r.password_hash),
+      tenantId: String(r.tenant_id),
+      role: String(r.role) as HumanUserRecord["role"],
+      complianceClearance: Boolean(r.compliance_clearance),
+      createdAt: String(r.created_at),
+    };
+  }
+
+  async getUserByEmail(email: string): Promise<HumanUserRecord | null> {
+    const row = this.db
+      .prepare("SELECT * FROM human_users WHERE LOWER(email) = LOWER(?) LIMIT 1")
+      .get(email.trim()) as Record<string, unknown> | undefined;
+    return row ? this.mapUser(row) : null;
+  }
+
+  async getUserById(userId: string): Promise<HumanUserRecord | null> {
+    const row = this.db
+      .prepare("SELECT * FROM human_users WHERE id = ? LIMIT 1")
+      .get(userId) as Record<string, unknown> | undefined;
+    return row ? this.mapUser(row) : null;
+  }
+
+  async createSession(session: HumanSessionRecord): Promise<void> {
+    this.db
+      .prepare(
+        "INSERT INTO human_sessions (id, user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)"
+      )
+      .run(session.id, session.userId, session.tokenHash, session.expiresAt, session.createdAt);
+  }
+
+  async getSessionByTokenHash(tokenHash: string): Promise<HumanSessionRecord | null> {
+    const row = this.db
+      .prepare("SELECT * FROM human_sessions WHERE token_hash = ? LIMIT 1")
+      .get(tokenHash) as Record<string, unknown> | undefined;
+    if (!row) return null;
+    if (Date.parse(String(row.expires_at)) <= Date.now()) {
+      this.db.prepare("DELETE FROM human_sessions WHERE token_hash = ?").run(tokenHash);
+      return null;
+    }
+    return {
+      id: String(row.id),
+      userId: String(row.user_id),
+      tokenHash: String(row.token_hash),
+      expiresAt: String(row.expires_at),
+      createdAt: String(row.created_at),
+    };
+  }
+
+  async deleteSessionByTokenHash(tokenHash: string): Promise<void> {
+    this.db.prepare("DELETE FROM human_sessions WHERE token_hash = ?").run(tokenHash);
   }
 }

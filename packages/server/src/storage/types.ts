@@ -10,6 +10,7 @@ import type {
   SubmitFeedbackInput,
   TenantRecord,
 } from "@openfeedback/mcp-schema";
+import type { HumanSessionRecord, HumanUserRecord } from "../auth/human-auth.js";
 
 export interface TenantScope {
   tenantId: string;
@@ -126,8 +127,22 @@ export interface StorageAdapter {
   getMetricsOverview(projectId?: string): Promise<MetricsOverview>;
   getMetricsTimeseries(days: number, projectId?: string): Promise<MetricsTimeseriesPoint[]>;
   listProjects(): Promise<ProjectSummary[]>;
+  createProject(params: {
+    tenantId: string;
+    name: string;
+    allowedOrigins: string[];
+  }): Promise<ProjectRecord>;
   updateProject(
     projectId: string,
     patch: { name?: string; allowedOrigins?: string[] }
   ): Promise<ProjectRecord | null>;
+
+  // Human Auth & Sessions (RFC-0006)
+  countUsers(): Promise<number>;
+  createUser(user: HumanUserRecord): Promise<void>;
+  getUserByEmail(email: string): Promise<HumanUserRecord | null>;
+  getUserById(userId: string): Promise<HumanUserRecord | null>;
+  createSession(session: HumanSessionRecord): Promise<void>;
+  getSessionByTokenHash(tokenHash: string): Promise<HumanSessionRecord | null>;
+  deleteSessionByTokenHash(tokenHash: string): Promise<void>;
 }
