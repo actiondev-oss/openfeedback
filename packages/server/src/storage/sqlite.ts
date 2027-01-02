@@ -15,7 +15,11 @@ import type {
   SubmitFeedbackInput,
   TenantRecord,
 } from "@openfeedback/mcp-schema";
-import type { HumanSessionRecord, HumanUserRecord } from "../auth/human-auth.js";
+import type {
+  HumanActivationRecord,
+  HumanSessionRecord,
+  HumanUserRecord,
+} from "../auth/human-auth.js";
 import { generateIndexNowKey } from "../discovery/index.js";
 import { sanitizeUrlPath, scrubPii } from "../privacy/pii-scrubber.js";
 import { scanPromptInjection } from "../security/prompt-firewall.js";
@@ -215,6 +219,17 @@ export class NodeSqliteStorageAdapter implements StorageAdapter {
         user_id TEXT NOT NULL REFERENCES human_users(id) ON DELETE CASCADE,
         token_hash TEXT NOT NULL UNIQUE,
         expires_at TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS human_activations (
+        id TEXT PRIMARY KEY,
+        email TEXT NOT NULL,
+        org_name TEXT NOT NULL,
+        tenant_id TEXT NOT NULL,
+        token_hash TEXT NOT NULL UNIQUE,
+        expires_at TEXT NOT NULL,
+        consumed_at TEXT,
         created_at TEXT NOT NULL
       );
 
@@ -1307,5 +1322,47 @@ export class NodeSqliteStorageAdapter implements StorageAdapter {
 
   async deleteSessionByTokenHash(tokenHash: string): Promise<void> {
     this.db.prepare("DELETE FROM human_sessions WHERE token_hash = ?").run(tokenHash);
+  }
+
+  async createHumanActivation(record: HumanActivationRecord): Promise<void> {
+    this.db
+      .prepare(
+        `INSERT INTO human_activations (
+          id, email, org_name, tenant_id, token_hash, expires_at, consumed_at, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        record.id,
+        record.email.toLowerCase().trim(),
+        record.orgName,
+        record.tenantId,
+        record.tokenHash,
+        record.expiresAt,
+        record.consumedAt ?? null,
+        record.createdAt
+      );
+  }
+
+  async getHumanActivationByTokenHash(tokenHash: string): Promise<HumanActivationRecord | null> {
+    const row = this.db
+      .prepare("SELECT * FROM human_activations WHERE token_hash = ? LIMIT 1")
+      .get(tokenHash) as Record<string, unknown> | undefined;
+    if (!row) return null;
+    return {
+      id: String(row.id),
+      email: String(row.email),
+      orgName: String(row.org_name),
+      tenantId: String(row.tenant_id),
+      tokenHash: String(row.token_hash),
+      expiresAt: String(row.expires_at),
+      consumedAt: row.consumed_at ? String(row.consumed_at) : undefined,
+      createdAt: String(row.created_at),
+    };
+  }
+
+  async consumeHumanActivation(id: string, consumedAtIso: string): Promise<void> {
+    this.db
+      .prepare("UPDATE human_activations SET consumed_at = ? WHERE id = ?")
+      .run(consumedAtIso, id);
   }
 }

@@ -21,7 +21,11 @@ import type {
   SubmitFeedbackInput,
   TenantRecord,
 } from "@openfeedback/mcp-schema";
-import type { HumanSessionRecord, HumanUserRecord } from "../auth/human-auth.js";
+import type {
+  HumanActivationRecord,
+  HumanSessionRecord,
+  HumanUserRecord,
+} from "../auth/human-auth.js";
 import { sanitizeUrlPath, scrubPii } from "../privacy/pii-scrubber.js";
 import { classifySensitivity } from "../security/sensitivity-classifier.js";
 import type {
@@ -911,4 +915,9 @@ export class D1DrizzleStorageAdapter implements StorageAdapter {
     return null;
   }
   async deleteSessionByTokenHash(_tokenHash: string): Promise<void> {}
+  async createHumanActivation(_record: HumanActivationRecord): Promise<void> {}
+  async getHumanActivationByTokenHash(_tokenHash: string): Promise<HumanActivationRecord | null> {
+    return null;
+  }
+  async consumeHumanActivation(_id: string, _consumedAtIso: string): Promise<void> {}
 }

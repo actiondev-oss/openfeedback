@@ -800,11 +800,75 @@ async function renderSettings(): Promise<void> {
   });
 }
 
+async function renderActivate(): Promise<void> {
+  const token = new URLSearchParams(window.location.search).get("token") ?? "";
+  if (!token) {
+    root.innerHTML = `<div class="auth-wrap"><div class="auth-card"><div class="alert alert-error">Missing activation token.</div><a class="btn" href="/login">Go to Sign In</a></div></div>`;
+    return;
+  }
+  const check = await api<{ valid?: boolean; email?: string; orgName?: string; error?: string }>(
+    `/v1/auth/activate/${encodeURIComponent(token)}`
+  );
+  if (!check.ok || !check.data.valid) {
+    root.innerHTML = `<div class="auth-wrap"><div class="auth-card"><div class="alert alert-error">${esc(check.data.error ?? "Invalid or expired activation link.")}</div><a class="btn" href="/login">Go to Sign In</a></div></div>`;
+    return;
+  }
+
+  root.innerHTML = `
+    <div class="auth-wrap">
+      <div class="auth-card">
+        <div class="brand" style="border:none;padding:0;margin-bottom:14px;">
+          <span class="brand-dot"></span>
+          <span>Activate Panel Account</span>
+        </div>
+        <p class="subtitle" style="margin-bottom:16px;">
+          Your AI agent provisioned workspace <strong>${esc(check.data.orgName)}</strong>. Set your password below to access the Web Panel (your agent never sees this password).
+        </p>
+        <div id="act-err"></div>
+        <form id="act-form">
+          <div class="form-group">
+            <label>Verified Email</label>
+            <input class="input" value="${esc(check.data.email)}" disabled />
+          </div>
+          <div class="form-group">
+            <label>Your Name</label>
+            <input class="input" name="name" required placeholder="Lucas Argate" />
+          </div>
+          <div class="form-group">
+            <label>Choose Password (min 8 chars)</label>
+            <input class="input" name="password" type="password" minlength="8" required />
+          </div>
+          <button class="btn btn-primary" style="width:100%;" type="submit">Activate & Open Dashboard</button>
+        </form>
+      </div>
+    </div>
+  `;
+  root.querySelector<HTMLFormElement>("#act-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.currentTarget as HTMLFormElement);
+    const res = await api<{ error?: string }>("/v1/auth/activate", {
+      method: "POST",
+      body: JSON.stringify({
+        token,
+        name: String(fd.get("name") ?? "").trim(),
+        password: String(fd.get("password") ?? ""),
+      }),
+    });
+    if (!res.ok) {
+      root.querySelector("#act-err")!.innerHTML = `<div class="alert alert-error">${esc(res.data.error ?? "Activation failed")}</div>`;
+      return;
+    }
+    navigate("/");
+  });
+}
+
 async function render(): Promise<void> {
+  const path = window.location.pathname;
+  if (path === "/activate") return void (await renderActivate());
+
   const statusRes = await api<AuthStatus>("/v1/auth/status");
   if (statusRes.ok) authState = statusRes.data;
 
-  const path = window.location.pathname;
   if (!authState.initialized && path !== "/setup") {
     navigate("/setup");
     return;

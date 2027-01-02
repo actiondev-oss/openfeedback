@@ -1080,3 +1080,107 @@ test("RFC-0007 (Phase B): Privacy-by-default robots.txt, opt-in /f/:slug + JSON-
 
   storage.close();
 });
+
+test("Agent Setup Playbook (/setup.md) + one-time panelActivationUrl from verify_onboarding", async () => {
+  const storage = new NodeSqliteStorageAdapter(":memory:");
+  const emailAdapter = new ConsoleEmailAdapter();
+  const app = createOpenFeedbackApp({
+    storage,
+    email: emailAdapter,
+    publicBaseUrl: "http://localhost:8787",
+    webAppBaseUrl: "http://localhost:8787",
+  });
+
+  // 1. GET /setup.md serves executable Markdown playbook for any AI agent
+  const setupMdRes = await app.request("/setup.md");
+  assert.equal(setupMdRes.status, 200);
+  assert.match(setupMdRes.headers.get("content-type") ?? "", /text\/markdown/);
+  const setupMd = await setupMdRes.text();
+  assert.match(setupMd, /start_onboarding/);
+  assert.match(setupMd, /panelActivationUrl/);
+
+  // 2. Agent calls start_onboarding -> human provides 6-digit OTP -> verify_onboarding returns panelActivationUrl
+  const startRes = await app.request("/mcp/onboarding", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 401,
+      method: "tools/call",
+      params: {
+        name: "start_onboarding",
+        arguments: {
+          email: "founder@actiondev.com.br",
+          orgName: "ActionDev",
+          projectName: "ActionDev Landing",
+          siteOrigin: "https://actiondev.com.br",
+          locale: "pt-BR",
+        },
+      },
+    }),
+  });
+  const startJson = (await startRes.json()) as {
+    result: { structuredContent: { challengeId: string } };
+  };
+  const otp = emailAdapter.sent[0].code;
+
+  const verifyRes = await app.request("/mcp/onboarding", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 402,
+      method: "tools/call",
+      params: {
+        name: "verify_onboarding",
+        arguments: { challengeId: startJson.result.structuredContent.challengeId, code: otp },
+      },
+    }),
+  });
+  const verifyJson = (await verifyRes.json()) as {
+    result: { structuredContent: { verified: boolean; panelActivationUrl: string; projectId: string } };
+  };
+  assert.equal(verifyJson.result.structuredContent.verified, true);
+  assert.ok(verifyJson.result.structuredContent.panelActivationUrl.includes("/activate?token=of_act_"));
+
+  const actUrl = new URL(verifyJson.result.structuredContent.panelActivationUrl);
+  const actToken = actUrl.searchParams.get("token")!;
+
+  // 3. Human validates activation link and sets password out-of-band (never in LLM chat)
+  const checkAct = await app.request(`/v1/auth/activate/${encodeURIComponent(actToken)}`);
+  assert.equal(checkAct.status, 200);
+
+  const activateRes = await app.request("/v1/auth/activate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      token: actToken,
+      name: "Lucas Argate",
+      password: "secure-panel-password-2027",
+    }),
+  });
+  assert.equal(activateRes.status, 201);
+  const cookiePair = (activateRes.headers.get("set-cookie") ?? "").split(";")[0];
+  assert.match(cookiePair, /^of_session=/);
+
+  // 4. Token is single-use: second attempt fails with 400
+  const reuseRes = await app.request("/v1/auth/activate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      token: actToken,
+      name: "Reuse Attempt",
+      password: "another-password-1234",
+    }),
+  });
+  assert.equal(reuseRes.status, 400);
+
+  // 5. Activated human session immediately sees the project provisioned by the agent!
+  const projectsRes = await app.request("/v1/projects", { headers: { Cookie: cookiePair } });
+  assert.equal(projectsRes.status, 200);
+  const projJson = (await projectsRes.json()) as { projects: Array<{ id: string }> };
+  assert.equal(projJson.projects.length, 1);
+  assert.equal(projJson.projects[0].id, verifyJson.result.structuredContent.projectId);
+
+  storage.close();
+});

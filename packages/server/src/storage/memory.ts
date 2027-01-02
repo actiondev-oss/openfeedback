@@ -8,7 +8,11 @@ import type {
   SubmitFeedbackInput,
   TenantRecord,
 } from "@openfeedback/mcp-schema";
-import type { HumanSessionRecord, HumanUserRecord } from "../auth/human-auth.js";
+import type {
+  HumanActivationRecord,
+  HumanSessionRecord,
+  HumanUserRecord,
+} from "../auth/human-auth.js";
 import { generateIndexNowKey } from "../discovery/index.js";
 import { sanitizeUrlPath, scrubPii } from "../privacy/pii-scrubber.js";
 import { scanPromptInjection } from "../security/prompt-firewall.js";
@@ -81,6 +85,7 @@ export class MemoryStorageAdapter implements StorageAdapter {
   private challenges = new Map<string, OnboardingChallengeRecord>();
   private users = new Map<string, HumanUserRecord>();
   private sessions = new Map<string, HumanSessionRecord>();
+  private activations = new Map<string, HumanActivationRecord>();
 
   private pruneExpired(): void {
     const now = Date.now();
@@ -668,5 +673,22 @@ export class MemoryStorageAdapter implements StorageAdapter {
 
   async deleteSessionByTokenHash(tokenHash: string): Promise<void> {
     this.sessions.delete(tokenHash);
+  }
+
+  async createHumanActivation(record: HumanActivationRecord): Promise<void> {
+    this.activations.set(record.tokenHash, record);
+  }
+
+  async getHumanActivationByTokenHash(tokenHash: string): Promise<HumanActivationRecord | null> {
+    return this.activations.get(tokenHash) ?? null;
+  }
+
+  async consumeHumanActivation(id: string, consumedAtIso: string): Promise<void> {
+    for (const [k, v] of this.activations.entries()) {
+      if (v.id === id) {
+        this.activations.set(k, { ...v, consumedAt: consumedAtIso });
+        return;
+      }
+    }
   }
 }
