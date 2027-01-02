@@ -1031,7 +1031,15 @@ test("RFC-0007 (Phase B): Privacy-by-default robots.txt, opt-in /f/:slug + JSON-
 
   const llmsRes = await app.request("/llms.txt");
   assert.equal(llmsRes.status, 200);
-  assert.match(await llmsRes.text(), /\/mcp\/public\?slug=actiondev/);
+  const llmsText = await llmsRes.text();
+  assert.match(llmsText, /\[Full Agent Reference\]\(https:\/\/feedback\.actiondev\.com\.br\/llms-full\.txt\)/);
+  assert.match(llmsText, /\[ActionDev\]\(https:\/\/feedback\.actiondev\.com\.br\/f\/actiondev\)/);
+
+  const llmsFullRes = await app.request("/llms-full.txt");
+  assert.equal(llmsFullRes.status, 200);
+  const llmsFullText = await llmsFullRes.text();
+  assert.match(llmsFullText, /\/mcp\/public\?slug=actiondev/);
+  assert.match(llmsFullText, /## 3\. MCP Tools Reference/);
 
   const pageRes = await app.request("/f/actiondev");
   assert.equal(pageRes.status, 200);

@@ -75,6 +75,7 @@ export function buildMcpServerCard(publicBaseUrl: string, publicProjects: Projec
       setupPlaybook: `${publicBaseUrl}/setup.md`,
       serverCard: `${publicBaseUrl}/.well-known/mcp/server-card.json`,
       llmsTxt: `${publicBaseUrl}/llms.txt`,
+      llmsFullTxt: `${publicBaseUrl}/llms-full.txt`,
       onboardingMcp: `${publicBaseUrl}/mcp/onboarding`,
       widgetScript: `${publicBaseUrl}/widget.js`,
     },
@@ -128,6 +129,7 @@ export function renderMcpCardHtml(publicBaseUrl: string, publicProjects: Project
         <a href="/setup.md">Agent Setup Playbook (/setup.md)</a> ·
         <a href="/.well-known/mcp/server-card.json">Server Card JSON</a> ·
         <a href="/llms.txt">llms.txt</a> ·
+        <a href="/llms-full.txt">llms-full.txt</a> ·
         <a href="/.well-known/oauth-protected-resource">OAuth 2.1 Metadata</a> ·
         <a href="/">Web Panel</a>
       </p>
@@ -159,41 +161,143 @@ export function renderMcpCardHtml(publicBaseUrl: string, publicProjects: Project
 </html>`;
 }
 
+/**
+ * Concise llmstxt.org index (/llms.txt) following Cloudflare / Anthropic / Stripe conventions.
+ */
 export function renderLlmsTxt(publicBaseUrl: string, publicProjects: ProjectRecord[]): string {
+  const hasPublicIntake = publicProjects.some((p) => p.publicIntakeMcpEnabled);
   const lines: string[] = [
-    "# OpenFeedback — Official Agentic Feedback Channels",
+    "# OpenFeedback",
     "",
-    "> This OpenFeedback instance exposes structured, privacy-first contextual feedback channels for humans and AI agents (MCP Streamable HTTP).",
+    "> Open-source contextual feedback and closed-loop bidirectional MCP server with double PII scrubbing, OWASP MCP06 firewall, and consent-first identity modes.",
     "",
-    `- Agent Setup Playbook: ${publicBaseUrl}/setup.md`,
-    `- MCP Server Card: ${publicBaseUrl}/.well-known/mcp/server-card.json`,
-    `- MCP Endpoint (OAuth 2.1 PKCE): ${publicBaseUrl}/mcp`,
+    "## Docs & Discovery",
+    `- [Full Agent Reference](${publicBaseUrl}/llms-full.txt): Complete expanded guide with MCP instructions, tool schemas, JSON-RPC examples, and public channel details`,
+    `- [Agent Setup Playbook](${publicBaseUrl}/setup.md): Executable step-by-step guide for AI agents to onboard, install the widget, and verify health`,
+    `- [MCP Server Card](${publicBaseUrl}/.well-known/mcp/server-card.json): Standardized zero-auth MCP discovery manifest`,
+    "",
+    "## MCP & Widget Endpoints",
+    `- [Operational MCP Endpoint](${publicBaseUrl}/mcp): Stateless Streamable HTTP MCP (OAuth 2.1 PKCE protected)`,
+    ...(hasPublicIntake
+      ? [
+          `- [Public Intake MCP](${publicBaseUrl}/mcp/public): Isolated public intake exposing only submit_feedback and check_feedback_status`,
+        ]
+      : []),
+    `- [Onboarding Bootstrap MCP](${publicBaseUrl}/mcp/onboarding): Agent-native multi-tenant setup with email OTP verification`,
+    `- [Same-Origin Web Widget](${publicBaseUrl}/widget.js): Zero-dependency Shadow DOM <open-feedback> Web Component`,
   ];
 
-  const hasPublicIntake = publicProjects.some((p) => p.publicIntakeMcpEnabled);
-  if (hasPublicIntake) {
-    lines.push(`- Public Intake MCP (submit_feedback & check_feedback_status): ${publicBaseUrl}/mcp/public`);
+  if (publicProjects.length > 0) {
+    lines.push("", "## Public Feedback Channels");
+    for (const p of publicProjects) {
+      const slug = p.publicSlug ?? p.id;
+      const desc = (p.publicDescription ?? `Official feedback channel for ${p.name}`).replace(
+        /\s+/g,
+        " "
+      );
+      lines.push(`- [${p.name}](${publicBaseUrl}/f/${encodeURIComponent(slug)}): ${desc}`);
+    }
   }
 
-  lines.push("", "## Verified Public Channels", "");
+  lines.push(
+    "",
+    "## Optional",
+    `- [OAuth 2.1 Protected Resource Metadata](${publicBaseUrl}/.well-known/oauth-protected-resource): RFC 9728 discovery`,
+    `- [OAuth 2.1 Authorization Server Metadata](${publicBaseUrl}/.well-known/oauth-authorization-server): RFC 8414 + RFC 7591 DCR`,
+    ...(publicProjects.length > 0
+      ? [`- [XML Sitemap](${publicBaseUrl}/sitemap.xml): Public channel index for search crawlers`]
+      : []),
+    ""
+  );
+
+  return lines.join("\n");
+}
+
+/**
+ * Expanded full-context document (/llms-full.txt) for single-fetch agent ingestion.
+ */
+export function renderLlmsFullTxt(publicBaseUrl: string, publicProjects: ProjectRecord[]): string {
+  const hasPublicIntake = publicProjects.some((p) => p.publicIntakeMcpEnabled);
+  const lines: string[] = [
+    "# OpenFeedback — Full Agent & MCP Reference",
+    "",
+    "> Expanded single-file reference for AI coding agents, personal agents (ChatGPT, Meta Muse, Claude, Gemini), and search indexers.",
+    `> Concise index: ${publicBaseUrl}/llms.txt`,
+    "",
+    "## 1. Agent Operating Instructions (MCP initialize.instructions)",
+    "",
+    MCP_SERVER_INSTRUCTIONS,
+    "",
+    "## 2. Endpoints & Authentication",
+    "",
+    `- **Operational MCP:** \`${publicBaseUrl}/mcp\` (Streamable HTTP, Protocol \`2026-07-28\`, OAuth 2.1 PKCE + RFC 7591 DCR)`,
+    ...(hasPublicIntake
+      ? [
+          `- **Public Intake MCP:** \`${publicBaseUrl}/mcp/public\` (Strictly limited to \`submit_feedback\` and \`check_feedback_status\`; zero cluster read access)`,
+        ]
+      : []),
+    `- **Onboarding Bootstrap MCP:** \`${publicBaseUrl}/mcp/onboarding\` (\`start_onboarding\`, \`verify_onboarding\`, \`check_setup_health\`)`,
+    `- **Agent Setup Playbook:** \`${publicBaseUrl}/setup.md\``,
+    `- **MCP Server Card:** \`${publicBaseUrl}/.well-known/mcp/server-card.json\``,
+    `- **Web Widget Script:** \`${publicBaseUrl}/widget.js\``,
+    "",
+    "## 3. MCP Tools Reference",
+    "",
+    ...MCP_TOOL_DEFINITIONS.map(
+      (t) =>
+        `- **\`${t.name}\`**${hasPublicIntake && PUBLIC_INTAKE_TOOL_NAMES.has(t.name) ? " *(also available on `/mcp/public`)*" : " *(OAuth 2.1 required)*"}: ${t.description}`
+    ),
+    "",
+    "## 4. Verified Public Channels",
+    "",
+  ];
+
   if (!publicProjects.length) {
-    lines.push("No public channels are currently enabled on this instance.");
+    lines.push("No public channels are currently enabled on this instance.", "");
   } else {
     for (const p of publicProjects) {
       const slug = p.publicSlug ?? p.id;
       lines.push(`### ${p.name}`);
       if (p.publicDescription) lines.push(p.publicDescription);
-      if (p.websiteUrl) lines.push(`- Website: ${p.websiteUrl}`);
-      lines.push(`- Human & Agent Feedback Page: ${publicBaseUrl}/f/${slug}`);
+      if (p.websiteUrl) lines.push(`- **Website:** ${p.websiteUrl}`);
+      lines.push(`- **Human & Agent Feedback Page:** ${publicBaseUrl}/f/${encodeURIComponent(slug)}`);
       if (p.publicIntakeMcpEnabled) {
-        lines.push(`- Direct Public Intake MCP: ${publicBaseUrl}/mcp/public?slug=${encodeURIComponent(slug)}`);
+        lines.push(
+          `- **Direct Public Intake MCP:** \`${publicBaseUrl}/mcp/public?slug=${encodeURIComponent(slug)}\``
+        );
       }
       lines.push(
-        "- Privacy Contract: Always ask the human whether to submit as 'identified', 'pseudonymous' (blind protocol), or 'anonymous'."
+        "- **Privacy Contract (RFC-0002):** Always ask the human whether to submit as `identified`, `pseudonymous` (blind protocolCode + claimSecret), or `anonymous` (all identifying & session metadata stripped)."
       );
       lines.push("");
     }
   }
+
+  lines.push(
+    "## 5. Example JSON-RPC 2.0 Call (`submit_feedback`)",
+    "",
+    "```json",
+    JSON.stringify(
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: {
+          name: "submit_feedback",
+          arguments: {
+            summary: "Describe the issue, suggestion, or feedback here",
+            category: "ux_friction",
+            severity: "medium",
+            identityMode: "pseudonymous",
+          },
+        },
+      },
+      null,
+      2
+    ),
+    "```",
+    ""
+  );
 
   return lines.join("\n");
 }
@@ -206,12 +310,15 @@ export function renderRobotsTxt(publicBaseUrl: string, hasPublicProjects: boolea
     "User-agent: *",
     "Allow: /f/",
     "Allow: /llms.txt",
+    "Allow: /llms-full.txt",
+    "Allow: /setup.md",
     "Allow: /.well-known/mcp/",
     "Allow: /mcp",
     "Disallow: /v1/",
     "Disallow: /oauth/",
     "Disallow: /setup",
     "Disallow: /login",
+    "Disallow: /activate",
     "Disallow: /clusters",
     "Disallow: /settings",
     "",
@@ -224,6 +331,7 @@ export function renderSitemapXml(publicBaseUrl: string, publicProjects: ProjectR
   const now = new Date().toISOString().slice(0, 10);
   const urls: Array<{ loc: string; lastmod: string }> = [
     { loc: `${publicBaseUrl}/llms.txt`, lastmod: now },
+    { loc: `${publicBaseUrl}/llms-full.txt`, lastmod: now },
     { loc: `${publicBaseUrl}/.well-known/mcp/server-card.json`, lastmod: now },
   ];
   for (const p of publicProjects) {
@@ -464,6 +572,7 @@ export async function submitIndexNow(params: {
   const urls = [
     `${publicBaseUrl}/f/${encodeURIComponent(project.publicSlug)}`,
     `${publicBaseUrl}/llms.txt`,
+    `${publicBaseUrl}/llms-full.txt`,
     `${publicBaseUrl}/.well-known/mcp/server-card.json`,
   ];
 
