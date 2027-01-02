@@ -522,3 +522,106 @@ tr:hover td { background: rgba(255, 255, 255, 0.02); }
   font-size: 12px;
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
 }
+
+/* AD 2027 Impeccable Toggle Cards */
+.toggle-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 12px;
+  margin: 14px 0 18px;
+}
+.toggle-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 15px;
+  border-radius: 10px;
+  background: var(--ad-void);
+  border: 1px solid var(--ad-hairline);
+  cursor: pointer;
+  user-select: none;
+  transition: border-color 160ms ease, background 160ms ease, box-shadow 160ms ease;
+}
+.toggle-card:hover {
+  border-color: var(--ad-border-hard);
+  background: rgba(30, 27, 38, 0.55);
+}
+.toggle-card:has(input:checked) {
+  border-color: rgba(255, 20, 118, 0.58);
+  background: linear-gradient(145deg, rgba(255, 20, 118, 0.11), rgba(24, 226, 245, 0.04) 75%, var(--ad-void));
+  box-shadow: 0 0 0 1px rgba(255, 20, 118, 0.18), 0 8px 24px rgba(255, 20, 118, 0.08);
+}
+.toggle-card input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+.toggle-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.toggle-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+.toggle-desc {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ink-muted);
+}
+.toggle-switch {
+  position: relative;
+  width: 40px;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--ad-elevated);
+  border: 1px solid var(--ad-border-hard);
+  flex-shrink: 0;
+  transition: background 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+}
+.toggle-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--ink-muted);
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), background 180ms ease;
+}
+.toggle-card input:checked + .toggle-card-head .toggle-switch {
+  background: var(--pink-shock);
+  border-color: var(--pink-hot);
+  box-shadow: 0 0 12px rgba(255, 20, 118, 0.55);
+}
+.toggle-card input:checked + .toggle-card-head .toggle-switch::after {
+  transform: translateX(18px);
+  background: #fff;
+}
+.toggle-state {
+  font-family: var(--f-mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+}
+.toggle-card input:checked ~ .toggle-state {
+  color: var(--signal-ok);
+}
+.toggle-card input:checked ~ .toggle-state::before {
+  content: "● ENABLED";
+}
+.toggle-card input:not(:checked) ~ .toggle-state::before {
+  content: "○ DISABLED";
+}
+.toggle-card:has(input:focus-visible) {
+  outline: 2px solid var(--signal-cyan);
+  outline-offset: 2px;
+}
