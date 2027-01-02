@@ -22,7 +22,9 @@ import type {
   TenantRecord,
 } from "@openfeedback/mcp-schema";
 import { sanitizeUrlPath, scrubPii } from "../privacy/pii-scrubber.js";
+import { classifySensitivity } from "../security/sensitivity-classifier.js";
 import type {
+  BlindProtocolStatusResult,
   ListClustersFilter,
   MetricsOverview,
   MetricsTimeseriesPoint,
@@ -212,6 +214,7 @@ export class D1DrizzleStorageAdapter implements StorageAdapter {
         routeOrFeature: existing.routeOrFeature,
         category: existing.category as FeedbackCategory,
         severity: upgradedSev,
+        sensitivity: classifySensitivity(scrubbedSummary.text, input.sensitivity).sensitivity,
         status: existing.status as ClusterStatus,
         reportCount: nextReportCount,
         channels,
@@ -253,6 +256,7 @@ export class D1DrizzleStorageAdapter implements StorageAdapter {
         routeOrFeature,
         category: input.category,
         severity: input.severity,
+        sensitivity: classifySensitivity(scrubbedSummary.text, input.sensitivity).sensitivity,
         status: "open",
         reportCount: 1,
         channels,
@@ -307,6 +311,8 @@ export class D1DrizzleStorageAdapter implements StorageAdapter {
       optInFollowup: input.optInFollowup,
       followupChannel: input.followupChannel,
       piiRedactedCount: scrubbedSummary.redactedCount,
+      identityMode: input.identityMode ?? "anonymous",
+      sensitivity: classifySensitivity(scrubbedSummary.text, input.sensitivity).sensitivity,
     };
 
     return { item, cluster };
@@ -344,6 +350,7 @@ export class D1DrizzleStorageAdapter implements StorageAdapter {
         routeOrFeature: r.routeOrFeature,
         category: r.category as FeedbackCategory,
         severity: r.severity as FeedbackSeverity,
+        sensitivity: "standard" as const,
         status: r.status as ClusterStatus,
         reportCount: r.reportCount,
         channels: parseJson<FeedbackChannel[]>(r.channelsJson, []),
@@ -359,7 +366,11 @@ export class D1DrizzleStorageAdapter implements StorageAdapter {
       });
   }
 
-  async getCluster(clusterId: string, scope?: TenantScope): Promise<FrictionCluster | null> {
+  async getCluster(
+    clusterId: string,
+    scope?: TenantScope,
+    _includeCompliance = false
+  ): Promise<FrictionCluster | null> {
     const conditions = [eq(frictionClusters.id, clusterId)];
     if (scope) {
       conditions.push(eq(frictionClusters.tenantId, scope.tenantId));
@@ -382,6 +393,7 @@ export class D1DrizzleStorageAdapter implements StorageAdapter {
       routeOrFeature: r.routeOrFeature,
       category: r.category as FeedbackCategory,
       severity: r.severity as FeedbackSeverity,
+      sensitivity: "standard" as const,
       status: r.status as ClusterStatus,
       reportCount: r.reportCount,
       channels: parseJson<FeedbackChannel[]>(r.channelsJson, []),
@@ -441,6 +453,8 @@ export class D1DrizzleStorageAdapter implements StorageAdapter {
         optInFollowup: r.optInFollowup,
         followupChannel: r.followupChannel as "whatsapp" | "email" | "none",
         piiRedactedCount: r.piiRedactedCount,
+        identityMode: "anonymous" as const,
+        sensitivity: "standard" as const,
       };
     });
   }
@@ -681,6 +695,13 @@ export class D1DrizzleStorageAdapter implements StorageAdapter {
       publicWidgetKey: r.publicWidgetKey,
       createdAt: r.createdAt,
     };
+  }
+
+  async checkFeedbackStatus(
+    _protocolCode: string,
+    _claimSecret: string
+  ): Promise<BlindProtocolStatusResult> {
+    return { found: false };
   }
 
   async countFeedbackForProject(projectId: string): Promise<number> {

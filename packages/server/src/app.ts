@@ -1,6 +1,7 @@
 import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import {
+  CheckFeedbackStatusInputSchema,
   ClusterStatusSchema,
   FeedbackSeveritySchema,
   StartOnboardingInputSchema,
@@ -246,8 +247,9 @@ export function createOpenFeedbackApp(config: OpenFeedbackAppConfig = {}) {
       const parsed = SubmitFeedbackInputSchema.parse({
         ...body,
         channel: body?.channel ?? "web_widget",
+        identityMode: body?.identityMode ?? "anonymous",
       });
-      const { item, cluster } = await storage.ingestFeedback(
+      const { item, cluster, protocolCode, claimSecret } = await storage.ingestFeedback(
         parsed,
         retentionDays,
         scope
@@ -259,8 +261,11 @@ export function createOpenFeedbackApp(config: OpenFeedbackAppConfig = {}) {
           projectId: item.projectId,
           feedbackId: item.id,
           clusterId: cluster.id,
+          identityMode: item.identityMode,
+          sensitivity: item.sensitivity,
           piiRedactedCount: item.piiRedactedCount,
           expiresAt: item.expiresAt,
+          ...(protocolCode ? { protocolCode, claimSecret } : {}),
         },
         201
       );
@@ -268,6 +273,23 @@ export function createOpenFeedbackApp(config: OpenFeedbackAppConfig = {}) {
       return c.json(
         {
           error: "Invalid feedback payload",
+          details: e instanceof Error ? e.message : String(e),
+        },
+        400
+      );
+    }
+  });
+
+  // Public Blind Protocol Status Check (RFC-0002)
+  app.post("/v1/feedback/status", async (c) => {
+    try {
+      const parsed = CheckFeedbackStatusInputSchema.parse(await c.req.json());
+      const res = await storage.checkFeedbackStatus(parsed.protocolCode, parsed.claimSecret);
+      return c.json(res, res.found ? 200 : 404);
+    } catch (e) {
+      return c.json(
+        {
+          error: "Invalid status query",
           details: e instanceof Error ? e.message : String(e),
         },
         400

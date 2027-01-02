@@ -30,6 +30,25 @@ export const ClusterStatusSchema = z.enum([
   "wont_fix",
 ]);
 
+export const IdentityModeSchema = z.enum([
+  "identified",
+  "pseudonymous",
+  "anonymous",
+]);
+
+export const SensitivityLevelSchema = z.enum([
+  "standard",
+  "sac_operational",
+  "restricted_compliance",
+]);
+
+export const ReporterIdentitySchema = z.object({
+  displayName: z.string().min(1).max(120).optional(),
+  contactEmail: z.string().email().max(254).optional(),
+  contactPhone: z.string().min(6).max(40).optional(),
+  externalRef: z.string().max(128).optional(),
+});
+
 export const DomAnchorSchema = z.object({
   cssSelector: z.string().max(500).optional(),
   xpath: z.string().max(500).optional(),
@@ -92,6 +111,16 @@ export const SubmitFeedbackInputSchema = z.object({
   userRefHash: z.string().max(128).optional().describe("Pseudonymized external user reference for loop closure"),
   optInFollowup: z.boolean().default(false).describe("Explicit LGPD opt-in for follow-up notification"),
   followupChannel: z.enum(["whatsapp", "email", "none"]).default("none"),
+  identityMode: IdentityModeSchema.optional().describe("Explicit reporter identity posture: identified, pseudonymous, or anonymous"),
+  sensitivity: SensitivityLevelSchema.optional().describe("Optional declared sensitivity level (server may escalate, never downgrade)"),
+  reporter: ReporterIdentitySchema.optional().describe("Reporter identity metadata (stripped server-side unless identityMode=identified)"),
+  confirmIdentityOnSensitive: z.boolean().optional().describe("Explicit human confirmation when submitting a restricted_compliance report as identified"),
+});
+
+// Tool 6: check_feedback_status (Blind protocol status check for pseudonymous reports)
+export const CheckFeedbackStatusInputSchema = z.object({
+  protocolCode: z.string().min(4).max(32),
+  claimSecret: z.string().min(8).max(128),
 });
 
 // Tool 2: list_friction_clusters (Anonymized Business Mode - Safe for Meta Muse)
@@ -129,10 +158,14 @@ export type ListFrictionClustersInput = z.infer<typeof ListFrictionClustersInput
 export type GetClusterContextInput = z.infer<typeof GetClusterContextInputSchema>;
 export type DraftLoopClosureInput = z.infer<typeof DraftLoopClosureInputSchema>;
 export type UpdateClusterStatusInput = z.infer<typeof UpdateClusterStatusInputSchema>;
+export type CheckFeedbackStatusInput = z.infer<typeof CheckFeedbackStatusInputSchema>;
 export type ClusterStatus = z.infer<typeof ClusterStatusSchema>;
 export type FeedbackCategory = z.infer<typeof FeedbackCategorySchema>;
 export type FeedbackSeverity = z.infer<typeof FeedbackSeveritySchema>;
 export type FeedbackChannel = z.infer<typeof FeedbackChannelSchema>;
+export type IdentityMode = z.infer<typeof IdentityModeSchema>;
+export type SensitivityLevel = z.infer<typeof SensitivityLevelSchema>;
+export type ReporterIdentity = z.infer<typeof ReporterIdentitySchema>;
 
 export interface StoredFeedbackItem {
   id: string;
@@ -157,6 +190,10 @@ export interface StoredFeedbackItem {
   injectionRiskScore?: number;
   quarantined?: boolean;
   matchedSecurityRules?: string[];
+  identityMode: IdentityMode;
+  sensitivity: SensitivityLevel;
+  protocolCode?: string;
+  reporterDisplayName?: string;
 }
 
 export interface FrictionCluster {
@@ -168,6 +205,7 @@ export interface FrictionCluster {
   routeOrFeature: string;
   category: FeedbackCategory;
   severity: FeedbackSeverity;
+  sensitivity: SensitivityLevel;
   status: ClusterStatus;
   reportCount: number;
   channels: FeedbackChannel[];
@@ -195,6 +233,19 @@ export const MCP_TOOL_DEFINITIONS = [
         routeOrFeature: { type: "string", description: "Route or feature area (e.g. /checkout)" },
         optInFollowup: { type: "boolean", description: "Explicit LGPD opt-in for loop closure" },
         followupChannel: { type: "string", enum: ["whatsapp", "email", "none"] },
+        identityMode: {
+          type: "string",
+          enum: ["identified", "pseudonymous", "anonymous"],
+          description: "Explicit reporter identity posture. If omitted via MCP, server returns IDENTITY_CONSENT_REQUIRED handoff.",
+        },
+        sensitivity: {
+          type: "string",
+          enum: ["standard", "sac_operational", "restricted_compliance"],
+        },
+        confirmIdentityOnSensitive: {
+          type: "boolean",
+          description: "Set true only after explicit human confirmation for identified sensitive reports.",
+        },
       },
     },
   },
@@ -256,6 +307,20 @@ export const MCP_TOOL_DEFINITIONS = [
         status: { type: "string", enum: ["open", "in_sprint", "resolved", "wont_fix"] },
         prOrCommitUrl: { type: "string" },
         notes: { type: "string" },
+      },
+    },
+  },
+  {
+    name: "check_feedback_status",
+    description:
+      "Check the status of a pseudonymous feedback report using its blind protocolCode and claimSecret without revealing reporter identity.",
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+    inputSchema: {
+      type: "object",
+      required: ["protocolCode", "claimSecret"],
+      properties: {
+        protocolCode: { type: "string", description: "Protocol code issued on submission (e.g. OF-ABCD-1234)" },
+        claimSecret: { type: "string", description: "One-time claim secret issued to the reporter" },
       },
     },
   },

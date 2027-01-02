@@ -7,15 +7,24 @@ import type {
   FeedbackChannel,
   FeedbackSeverity,
   FrictionCluster,
+  IdentityMode,
   OnboardingChallengeRecord,
   ProjectRecord,
+  SensitivityLevel,
   StoredFeedbackItem,
   SubmitFeedbackInput,
   TenantRecord,
 } from "@openfeedback/mcp-schema";
 import { sanitizeUrlPath, scrubPii } from "../privacy/pii-scrubber.js";
 import { scanPromptInjection } from "../security/prompt-firewall.js";
+import {
+  classifySensitivity,
+  generateBlindProtocol,
+  maxSensitivity,
+  verifyClaimSecretHash,
+} from "../security/sensitivity-classifier.js";
 import type {
+  BlindProtocolStatusResult,
   ListClustersFilter,
   MetricsOverview,
   MetricsTimeseriesPoint,
@@ -147,6 +156,7 @@ export class NodeSqliteStorageAdapter implements StorageAdapter {
         route_or_feature TEXT NOT NULL,
         category TEXT NOT NULL,
         severity TEXT NOT NULL,
+        sensitivity TEXT NOT NULL DEFAULT 'standard',
         status TEXT NOT NULL DEFAULT 'open',
         report_count INTEGER NOT NULL DEFAULT 1,
         channels_json TEXT NOT NULL DEFAULT '[]',
@@ -177,6 +187,11 @@ export class NodeSqliteStorageAdapter implements StorageAdapter {
         injection_risk_score INTEGER NOT NULL DEFAULT 0,
         quarantined INTEGER NOT NULL DEFAULT 0,
         matched_security_rules_json TEXT,
+        identity_mode TEXT NOT NULL DEFAULT 'anonymous',
+        sensitivity TEXT NOT NULL DEFAULT 'standard',
+        protocol_code TEXT UNIQUE,
+        claim_secret_hash TEXT,
+        reporter_display_name TEXT,
         created_at TEXT NOT NULL,
         expires_at TEXT NOT NULL
       );
@@ -188,11 +203,17 @@ export class NodeSqliteStorageAdapter implements StorageAdapter {
       CREATE INDEX IF NOT EXISTS idx_items_expires ON feedback_items(expires_at);
     `);
 
-    // Additive migrations for older databases created before RFC-0007
+    // Additive migrations for older databases created before RFC-0002 / RFC-0007
     this.ensureColumn("friction_clusters", "resolved_at", "TEXT");
+    this.ensureColumn("friction_clusters", "sensitivity", "TEXT NOT NULL DEFAULT 'standard'");
     this.ensureColumn("feedback_items", "injection_risk_score", "INTEGER NOT NULL DEFAULT 0");
     this.ensureColumn("feedback_items", "quarantined", "INTEGER NOT NULL DEFAULT 0");
     this.ensureColumn("feedback_items", "matched_security_rules_json", "TEXT");
+    this.ensureColumn("feedback_items", "identity_mode", "TEXT NOT NULL DEFAULT 'anonymous'");
+    this.ensureColumn("feedback_items", "sensitivity", "TEXT NOT NULL DEFAULT 'standard'");
+    this.ensureColumn("feedback_items", "protocol_code", "TEXT");
+    this.ensureColumn("feedback_items", "claim_secret_hash", "TEXT");
+    this.ensureColumn("feedback_items", "reporter_display_name", "TEXT");
   }
 
   private ensureColumn(table: string, column: string, definition: string): void {
@@ -217,6 +238,7 @@ export class NodeSqliteStorageAdapter implements StorageAdapter {
       routeOrFeature: String(r.route_or_feature),
       category: String(r.category) as FeedbackCategory,
       severity: String(r.severity) as FeedbackSeverity,
+      sensitivity: (r.sensitivity ? String(r.sensitivity) : "standard") as SensitivityLevel,
       status: String(r.status) as ClusterStatus,
       reportCount: Number(r.report_count),
       channels: parseJson<FeedbackChannel[]>(r.channels_json as string | null, []),
@@ -232,44 +254,68 @@ export class NodeSqliteStorageAdapter implements StorageAdapter {
     input: SubmitFeedbackInput,
     retentionDays: number,
     scope: TenantScope = DEFAULT_SCOPE
-  ): Promise<{ item: StoredFeedbackItem; cluster: FrictionCluster }> {
+  ): Promise<{
+    item: StoredFeedbackItem;
+    cluster: FrictionCluster;
+    protocolCode?: string;
+    claimSecret?: string;
+  }> {
     this.pruneExpired();
 
     const scrubbedSummary = scrubPii(input.summary);
     const firewall = scanPromptInjection(scrubbedSummary.text);
     const safeSummary = firewall.safeText;
+    const identityMode: IdentityMode = input.identityMode ?? "anonymous";
+    const { sensitivity } = classifySensitivity(safeSummary, input.sensitivity);
+    const isAnonymous = identityMode === "anonymous";
+    const isPseudonymous = identityMode === "pseudonymous";
 
     const routeOrFeature =
       input.routeOrFeature || sanitizeUrlPath(input.domAnchor?.urlPath) || "general";
 
-    const domAnchor = input.domAnchor
-      ? {
-          ...input.domAnchor,
-          urlPath: sanitizeUrlPath(input.domAnchor.urlPath),
-          textExcerpt: input.domAnchor.textExcerpt
-            ? scrubPii(input.domAnchor.textExcerpt).text
-            : undefined,
-        }
-      : undefined;
+    const domAnchor =
+      !isAnonymous && input.domAnchor
+        ? {
+            ...input.domAnchor,
+            urlPath: sanitizeUrlPath(input.domAnchor.urlPath),
+            textExcerpt: input.domAnchor.textExcerpt
+              ? scrubPii(input.domAnchor.textExcerpt).text
+              : undefined,
+          }
+        : undefined;
 
     const consoleErrors = input.consoleErrors?.map((err) => ({
       ...err,
       message: scrubPii(err.message).text,
     }));
 
-    const networkTraces = input.networkTraces?.map((trace) => ({
-      ...trace,
-      urlPath: sanitizeUrlPath(trace.urlPath) ?? "/",
-    }));
+    const networkTraces = !isAnonymous
+      ? input.networkTraces?.map((trace) => ({
+          ...trace,
+          urlPath: sanitizeUrlPath(trace.urlPath) ?? "/",
+        }))
+      : undefined;
 
-    const breadcrumbs = input.breadcrumbs?.map((crumb) => ({
-      ...crumb,
-      route: sanitizeUrlPath(crumb.route),
-    }));
+    const breadcrumbs = !isAnonymous
+      ? input.breadcrumbs?.map((crumb) => ({
+          ...crumb,
+          route: sanitizeUrlPath(crumb.route),
+        }))
+      : undefined;
+
+    const effectiveOptIn = isAnonymous ? false : input.optInFollowup;
+    const effectiveFollowupChannel = isAnonymous ? "none" : input.followupChannel;
+    const effectiveUserRefHash = identityMode === "identified" ? input.userRefHash : undefined;
+    const reporterDisplayName =
+      identityMode === "identified" && input.reporter?.displayName
+        ? scrubPii(input.reporter.displayName).text.slice(0, 120)
+        : undefined;
+
+    const blind = isPseudonymous ? generateBlindProtocol() : null;
 
     const fingerprint = buildFingerprint(
       scope,
-      routeOrFeature,
+      sensitivity === "restricted_compliance" ? `compliance::${routeOrFeature}` : routeOrFeature,
       input.category,
       domAnchor?.cssSelector
     );
@@ -291,22 +337,24 @@ export class NodeSqliteStorageAdapter implements StorageAdapter {
         SEVERITY_RANK[input.severity] > SEVERITY_RANK[existing.severity]
           ? input.severity
           : existing.severity;
+      const upgradedSensitivity = maxSensitivity(existing.sensitivity, sensitivity);
 
       const channels = existing.channels.includes(input.channel)
         ? existing.channels
         : [...existing.channels, input.channel];
 
       const reportCount = existing.reportCount + 1;
-      const optInCount = existing.optInCount + (input.optInFollowup ? 1 : 0);
+      const optInCount = existing.optInCount + (effectiveOptIn ? 1 : 0);
 
       this.db
         .prepare(
           `UPDATE friction_clusters
-           SET severity = ?, report_count = ?, channels_json = ?, opt_in_count = ?, last_seen_at = ?
+           SET severity = ?, sensitivity = ?, report_count = ?, channels_json = ?, opt_in_count = ?, last_seen_at = ?
            WHERE id = ?`
         )
         .run(
           upgradedSeverity,
+          upgradedSensitivity,
           reportCount,
           JSON.stringify(channels),
           optInCount,
@@ -317,6 +365,7 @@ export class NodeSqliteStorageAdapter implements StorageAdapter {
       cluster = {
         ...existing,
         severity: upgradedSeverity,
+        sensitivity: upgradedSensitivity,
         reportCount,
         channels,
         optInCount,
@@ -326,15 +375,15 @@ export class NodeSqliteStorageAdapter implements StorageAdapter {
       const clusterId = makeId("clu");
       const title = `[${input.category}] ${routeOrFeature}: ${safeSummary.slice(0, 72)}`;
       const channels: FeedbackChannel[] = [input.channel];
-      const optInCount = input.optInFollowup ? 1 : 0;
+      const optInCount = effectiveOptIn ? 1 : 0;
 
       this.db
         .prepare(
           `INSERT INTO friction_clusters (
             id, tenant_id, project_id, fingerprint, title, route_or_feature,
-            category, severity, status, report_count, channels_json, opt_in_count,
+            category, severity, sensitivity, status, report_count, channels_json, opt_in_count,
             first_seen_at, last_seen_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', 1, ?, ?, ?, ?)`
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', 1, ?, ?, ?, ?)`
         )
         .run(
           clusterId,
@@ -345,6 +394,7 @@ export class NodeSqliteStorageAdapter implements StorageAdapter {
           routeOrFeature,
           input.category,
           input.severity,
+          sensitivity,
           JSON.stringify(channels),
           optInCount,
           nowIso,
@@ -360,6 +410,7 @@ export class NodeSqliteStorageAdapter implements StorageAdapter {
         routeOrFeature,
         category: input.category,
         severity: input.severity,
+        sensitivity,
         status: "open",
         reportCount: 1,
         channels,
@@ -381,8 +432,9 @@ export class NodeSqliteStorageAdapter implements StorageAdapter {
           id, tenant_id, project_id, cluster_id, sanitized_summary, category, severity,
           channel, route_or_feature, dom_anchor_json, console_errors_json, user_ref_hash,
           opt_in_followup, followup_channel, pii_redacted_count, injection_risk_score,
-          quarantined, matched_security_rules_json, created_at, expires_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          quarantined, matched_security_rules_json, identity_mode, sensitivity,
+          protocol_code, claim_secret_hash, reporter_display_name, created_at, expires_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         itemId,
@@ -396,13 +448,18 @@ export class NodeSqliteStorageAdapter implements StorageAdapter {
         routeOrFeature,
         forensicPayload,
         consoleErrors ? JSON.stringify(consoleErrors) : null,
-        input.userRefHash ?? null,
-        input.optInFollowup ? 1 : 0,
-        input.followupChannel ?? null,
+        effectiveUserRefHash ?? null,
+        effectiveOptIn ? 1 : 0,
+        effectiveFollowupChannel,
         scrubbedSummary.redactedCount,
         firewall.riskScore,
         firewall.quarantined ? 1 : 0,
         firewall.matchedRules.length ? JSON.stringify(firewall.matchedRules) : null,
+        identityMode,
+        sensitivity,
+        blind?.protocolCode ?? null,
+        blind?.claimSecretHash ?? null,
+        reporterDisplayName ?? null,
         nowIso,
         expiresAt
       );
@@ -423,16 +480,25 @@ export class NodeSqliteStorageAdapter implements StorageAdapter {
       consoleErrors,
       networkTraces,
       breadcrumbs,
-      userRefHash: input.userRefHash,
-      optInFollowup: input.optInFollowup,
-      followupChannel: input.followupChannel,
+      userRefHash: effectiveUserRefHash,
+      optInFollowup: effectiveOptIn,
+      followupChannel: effectiveFollowupChannel,
       piiRedactedCount: scrubbedSummary.redactedCount,
       injectionRiskScore: firewall.riskScore,
       quarantined: firewall.quarantined,
       matchedSecurityRules: firewall.matchedRules,
+      identityMode,
+      sensitivity,
+      protocolCode: blind?.protocolCode,
+      reporterDisplayName,
     };
 
-    return { item, cluster };
+    return {
+      item,
+      cluster,
+      protocolCode: blind?.protocolCode,
+      claimSecret: blind?.claimSecret,
+    };
   }
 
   async listClusters(filter: ListClustersFilter): Promise<FrictionCluster[]> {
@@ -459,6 +525,9 @@ export class NodeSqliteStorageAdapter implements StorageAdapter {
       clauses.push("severity = ?");
       params.push(filter.severity);
     }
+    if (!filter.includeCompliance) {
+      clauses.push("sensitivity != 'restricted_compliance'");
+    }
 
     const rows = this.db
       .prepare(
@@ -477,7 +546,11 @@ export class NodeSqliteStorageAdapter implements StorageAdapter {
       });
   }
 
-  async getCluster(clusterId: string, scope?: TenantScope): Promise<FrictionCluster | null> {
+  async getCluster(
+    clusterId: string,
+    scope?: TenantScope,
+    includeCompliance = false
+  ): Promise<FrictionCluster | null> {
     this.pruneExpired();
     const row = scope
       ? (this.db
@@ -489,7 +562,42 @@ export class NodeSqliteStorageAdapter implements StorageAdapter {
           .prepare("SELECT * FROM friction_clusters WHERE id = ? LIMIT 1")
           .get(clusterId) as Record<string, unknown> | undefined);
 
-    return row ? this.mapCluster(row) : null;
+    if (!row) return null;
+    const mapped = this.mapCluster(row);
+    if (!includeCompliance && mapped.sensitivity === "restricted_compliance") return null;
+    return mapped;
+  }
+
+  async checkFeedbackStatus(
+    protocolCode: string,
+    claimSecret: string
+  ): Promise<BlindProtocolStatusResult> {
+    this.pruneExpired();
+    const row = this.db
+      .prepare(
+        `SELECT fi.protocol_code, fi.claim_secret_hash, fi.sensitivity, fi.identity_mode, fi.created_at,
+                fc.status, fc.last_seen_at, fc.notes
+         FROM feedback_items fi
+         INNER JOIN friction_clusters fc ON fc.id = fi.cluster_id
+         WHERE UPPER(fi.protocol_code) = UPPER(?) LIMIT 1`
+      )
+      .get(protocolCode.trim()) as Record<string, unknown> | undefined;
+
+    if (!row || !row.claim_secret_hash) return { found: false };
+    if (!verifyClaimSecretHash(claimSecret, String(row.claim_secret_hash))) {
+      return { found: false };
+    }
+
+    return {
+      found: true,
+      protocolCode: String(row.protocol_code),
+      status: String(row.status) as ClusterStatus,
+      sensitivity: (row.sensitivity ? String(row.sensitivity) : "standard") as SensitivityLevel,
+      identityMode: (row.identity_mode ? String(row.identity_mode) : "pseudonymous") as IdentityMode,
+      createdAt: String(row.created_at),
+      lastUpdatedAt: String(row.last_seen_at),
+      publicNotes: row.notes ? String(row.notes) : undefined,
+    };
   }
 
   async getClusterItems(
@@ -551,6 +659,12 @@ export class NodeSqliteStorageAdapter implements StorageAdapter {
           r.matched_security_rules_json as string | null,
           []
         ),
+        identityMode: (r.identity_mode ? String(r.identity_mode) : "anonymous") as IdentityMode,
+        sensitivity: (r.sensitivity ? String(r.sensitivity) : "standard") as SensitivityLevel,
+        protocolCode: r.protocol_code ? String(r.protocol_code) : undefined,
+        reporterDisplayName: r.reporter_display_name
+          ? String(r.reporter_display_name)
+          : undefined,
       };
     });
   }

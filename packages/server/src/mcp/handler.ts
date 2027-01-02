@@ -1,4 +1,5 @@
 import {
+  CheckFeedbackStatusInputSchema,
   DraftLoopClosureInputSchema,
   GetClusterContextInputSchema,
   ListFrictionClustersInputSchema,
@@ -6,6 +7,7 @@ import {
   SubmitFeedbackInputSchema,
   UpdateClusterStatusInputSchema,
 } from "@openfeedback/mcp-schema";
+import { classifySensitivity } from "../security/sensitivity-classifier.js";
 import type { StorageAdapter } from "../storage/types.js";
 
 export interface JsonRpcRequest {
@@ -88,21 +90,103 @@ export async function handleMcpRequest(
         switch (name) {
           case "submit_feedback": {
             const parsed = SubmitFeedbackInputSchema.parse(args);
-            const { item, cluster } = await cfg.storage.ingestFeedback(
-              parsed,
-              cfg.retentionDays
-            );
+            const { sensitivity } = classifySensitivity(parsed.summary, parsed.sensitivity);
+
+            // RFC-0002 Consent-First Identity Handoff: if agent omitted identityMode, pause and ask human
+            if (!parsed.identityMode) {
+              return ok(
+                id,
+                toolResult({
+                  accepted: false,
+                  detectedSensitivity: sensitivity,
+                  handoff: {
+                    state: "NEEDS_HUMAN_ACTION",
+                    step: "IDENTITY_CONSENT_REQUIRED",
+                    humanAction: {
+                      title: "Choose how to submit this feedback",
+                      why:
+                        sensitivity === "restricted_compliance"
+                          ? "This report appears sensitive (compliance/ethics). Confirm whether you want to stay completely anonymous or use a blind protocol."
+                          : "Choose whether to share your name/contact, track via blind protocol, or stay completely anonymous.",
+                      canAlsoCompleteInChat: true,
+                      instructions: [
+                        "Reply 'identified' to share your name/contact for credit or callback.",
+                        "Reply 'pseudonymous' to stay unnamed and receive a blind protocolCode + claimSecret to track progress.",
+                        "Reply 'anonymous' to strip all identifying and session metadata (no follow-up possible).",
+                      ],
+                    },
+                    agentNextStep: {
+                      tellHuman:
+                        sensitivity === "restricted_compliance"
+                          ? "Este relato parece sensível (compliance/ética). Você prefere enviar de forma anônima, com protocolo cego (pseudônimo para acompanhar sem se identificar) ou identificado?"
+                          : "Antes de enviar seu feedback, você prefere se identificar, receber um protocolo anônimo para acompanhar o status (pseudônimo), ou enviar de forma 100% anônima?",
+                      resumeWithTool: "submit_feedback",
+                      requiredArgs: ["identityMode"],
+                    },
+                  },
+                })
+              );
+            }
+
+            // RFC-0002 Guardrail: double-check if human wants to identify on a restricted_compliance report
+            if (
+              sensitivity === "restricted_compliance" &&
+              parsed.identityMode === "identified" &&
+              !parsed.confirmIdentityOnSensitive
+            ) {
+              return ok(
+                id,
+                toolResult({
+                  accepted: false,
+                  detectedSensitivity: sensitivity,
+                  handoff: {
+                    state: "NEEDS_HUMAN_ACTION",
+                    step: "SENSITIVE_IDENTITY_CONFIRMATION",
+                    humanAction: {
+                      title: "Confirm identification on sensitive report",
+                      why: "This report was classified as restricted_compliance. Identifying yourself is optional and we recommend pseudonymous or anonymous mode.",
+                      canAlsoCompleteInChat: true,
+                      instructions: [
+                        "Confirm explicitly if you still want to attach your identity (confirmIdentityOnSensitive=true).",
+                        "Or switch identityMode to 'pseudonymous' or 'anonymous'.",
+                      ],
+                    },
+                    agentNextStep: {
+                      tellHuman:
+                        "Este relato foi classificado como canal sensível/compliance. Tem certeza de que deseja se identificar, ou prefere mudar para anônimo/pseudônimo com protocolo cego?",
+                      resumeWithTool: "submit_feedback",
+                      requiredArgs: ["confirmIdentityOnSensitive"],
+                    },
+                  },
+                })
+              );
+            }
+
+            const { item, cluster, protocolCode, claimSecret } =
+              await cfg.storage.ingestFeedback(parsed, cfg.retentionDays);
             return ok(
               id,
               toolResult({
                 accepted: true,
                 feedbackId: item.id,
                 clusterId: cluster.id,
+                identityMode: item.identityMode,
+                sensitivity: item.sensitivity,
                 reportCount: cluster.reportCount,
                 piiRedactedCount: item.piiRedactedCount,
                 expiresAt: item.expiresAt,
+                ...(protocolCode ? { protocolCode, claimSecret } : {}),
               })
             );
+          }
+
+          case "check_feedback_status": {
+            const parsed = CheckFeedbackStatusInputSchema.parse(args);
+            const status = await cfg.storage.checkFeedbackStatus(
+              parsed.protocolCode,
+              parsed.claimSecret
+            );
+            return ok(id, toolResult(status));
           }
 
           case "list_friction_clusters": {
