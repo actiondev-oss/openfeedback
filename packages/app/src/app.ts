@@ -843,18 +843,35 @@ async function renderSettings(): Promise<void> {
             <label for="d-desc">Public Description (shown to Google, ChatGPT, Meta Muse & humans)</label>
             <textarea id="d-desc" class="textarea" name="publicDescription" rows="2" placeholder="Official product feedback & support channel...">${esc(editing.publicDescription ?? "")}</textarea>
           </div>
-          <div class="row" style="margin-bottom:16px;gap:16px;">
-            <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
+          <div class="toggle-grid">
+            <label class="toggle-card">
               <input type="checkbox" name="publicDiscoveryEnabled" ${editing.publicDiscoveryEnabled ? "checked" : ""} />
-              Public Discovery (/f/:slug, /llms.txt, sitemap.xml)
+              <div class="toggle-card-head">
+                <span class="toggle-title">Public Discovery</span>
+                <span class="toggle-switch" aria-hidden="true"></span>
+              </div>
+              <span class="toggle-desc">Exposes <code>/f/:slug</code>, <code>/llms.txt</code>, JSON-LD &amp; <code>sitemap.xml</code> for Google and AI search.</span>
+              <span class="toggle-state"></span>
             </label>
-            <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
+
+            <label class="toggle-card">
               <input type="checkbox" name="publicIntakeMcpEnabled" ${editing.publicIntakeMcpEnabled ? "checked" : ""} />
-              Public Intake MCP (/mcp/public)
+              <div class="toggle-card-head">
+                <span class="toggle-title">Public Intake MCP</span>
+                <span class="toggle-switch" aria-hidden="true"></span>
+              </div>
+              <span class="toggle-desc">Allows external agents to submit via <code>/mcp/public</code> (strictly zero read access).</span>
+              <span class="toggle-state"></span>
             </label>
-            <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;">
+
+            <label class="toggle-card">
               <input type="checkbox" name="indexNowEnabled" ${editing.indexNowEnabled ? "checked" : ""} />
-              Auto-IndexNow.org (Bing / ChatGPT Search)
+              <div class="toggle-card-head">
+                <span class="toggle-title">Auto-IndexNow.org</span>
+                <span class="toggle-switch" aria-hidden="true"></span>
+              </div>
+              <span class="toggle-desc">Auto-serves <code>/&lt;key&gt;.txt</code> and pushes instant updates to Bing &amp; ChatGPT Search.</span>
+              <span class="toggle-state"></span>
             </label>
           </div>
           <div class="row">
