@@ -13,7 +13,8 @@ Este documento descreve a **arquitetura 100% Open Source (MIT)** do **OpenFeedba
 | **`@openfeedback/mcp-schema`** | Contratos Zod compartilhados das 5 tools MCP operacionais, 3 tools de onboarding bootstrap, telemetria forense e `AgentHandoffEnvelope`. |
 | **`@openfeedback/db`** | Schema multi-tenant em Drizzle ORM (compatível com SQLite / Cloudflare D1) e migrations SQL (`drizzle/`). |
 | **`@openfeedback/widget`** | Web Component zero-deps em Shadow DOM (`<open-feedback>`) com `ForensicRingBuffer` (`fetch` traces sanitizados, erros de runtime, breadcrumbs de interação, DOM/XPath + `computedStyles`, `data-feedback-mask`). |
-| **`@openfeedback/server`** | Núcleo **Hono** (Web Standards): PII Scrubber, Firewall OWASP MCP06, OAuth 2.1 PKCE (`S256`) + RFC 7591 DCR, `/mcp` + `/mcp/onboarding` e adapters multi-cloud. |
+| **`@openfeedback/server`** | Núcleo **Hono** (Web Standards): PII Scrubber, Firewall OWASP MCP06, OAuth 2.1 PKCE (`S256`) + RFC 7591 DCR, `/mcp`, `/mcp/onboarding`, `/v1/metrics/*`, `/v1/clusters/*`, `/widget.js` e adapters multi-cloud (incluindo SQLite persistente no Docker). |
+| **`@openfeedback/app`** *(RFC-0007)* | Painel Web embarcado no mesmo monorepo e imagem Docker (Dashboard de Métricas, Triagem de Clusters, `/onboarding`, `/oauth/authorize` e `/settings`) servido na raiz (`/`) pelo Hono. |
 
 ---
 
