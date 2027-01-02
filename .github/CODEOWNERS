@@ -1,0 +1,20 @@
+# Code Owners for OpenFeedback
+# Any pull request modifying these paths requires explicit maintainer approval.
+
+# CI/CD workflows, scripts, and repository governance
+/.github/ @LucasArgate
+/RELEASING.md @LucasArgate
+/SECURITY.md @LucasArgate
+
+# Security-critical code: OWASP MCP06 firewall, PII scrubbing, OAuth 2.1 PKCE
+/packages/server/src/security/ @LucasArgate
+/packages/server/src/auth/ @LucasArgate
+/packages/server/src/privacy/ @LucasArgate
+
+# Supply-chain manifests, lockfile, and container image
+/package.json @LucasArgate
+/pnpm-lock.yaml @LucasArgate
+/pnpm-workspace.yaml @LucasArgate
+/Dockerfile @LucasArgate
+/docker-compose.yml @LucasArgate
+/packages/*/package.json @LucasArgate
