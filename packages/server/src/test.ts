@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { createOpenFeedbackApp } from "./app.js";
+import { createOpenFeedbackApp, DomainEventBus, type DomainEvent } from "./app.js";
 import { computePkceS256 } from "./auth/oauth21.js";
 import { ConsoleEmailAdapter } from "./email/adapter.js";
 import { scrubPii } from "./privacy/pii-scrubber.js";
@@ -1183,4 +1183,59 @@ test("Agent Setup Playbook (/setup.md) + one-time panelActivationUrl from verify
   assert.equal(projJson.projects[0].id, verifyJson.result.structuredContent.projectId);
 
   storage.close();
+});
+
+test("Architecture (DDD + EDD + Vertical Slices): DomainEventBus emits typed events across slices", async () => {
+  const eventBus = new DomainEventBus();
+  const captured: DomainEvent[] = [];
+  eventBus.onAny((ev) => {
+    captured.push(ev);
+  });
+
+  const app = createOpenFeedbackApp({ eventBus });
+
+  // 1. Ingest standard feedback -> emits FeedbackIngested
+  const fbRes = await app.request("/v1/feedback", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      summary: "Botão de salvar trava no checkout",
+      category: "bug",
+      severity: "high",
+      routeOrFeature: "/checkout",
+    }),
+  });
+  assert.equal(fbRes.status, 201);
+  const { clusterId } = (await fbRes.json()) as { clusterId: string };
+
+  // 2. Ingest sensitive compliance feedback -> emits FeedbackIngested + ComplianceReportDetected
+  const compRes = await app.request("/v1/feedback", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      summary: "Relato de assédio moral recorrente no setor comercial",
+      category: "ux_friction",
+      severity: "critical",
+      identityMode: "anonymous",
+      sensitivity: "restricted_compliance",
+    }),
+  });
+  assert.equal(compRes.status, 201);
+
+  // 3. Resolve cluster -> emits ClusterResolved
+  const patchRes = await app.request(`/v1/clusters/${clusterId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      status: "resolved",
+      prOrCommitUrl: "https://github.com/actiondev-oss/openfeedback/pull/99",
+    }),
+  });
+  assert.equal(patchRes.status, 200);
+
+  const types = captured.map((e) => e.type);
+  assert.ok(types.includes("FeedbackIngested"));
+  assert.ok(types.includes("ComplianceReportDetected"));
+  assert.ok(types.includes("ClusterResolved"));
+  assert.equal(eventBus.getRecentEvents().length, captured.length);
 });
