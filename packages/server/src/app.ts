@@ -30,6 +30,7 @@ import {
 import {
   buildMcpServerCard,
   renderAgentSetupMd,
+  renderLlmsFullTxt,
   renderLlmsTxt,
   renderMcpCardHtml,
   renderPublicProjectPageHtml,
@@ -233,6 +234,14 @@ export function createOpenFeedbackApp(config: OpenFeedbackAppConfig = {}) {
   app.get("/llms.txt", async (c) => {
     const publicProjects = await storage.listPublicDiscoveryProjects();
     return c.text(renderLlmsTxt(publicBaseUrl, publicProjects), 200, {
+      "Content-Type": "text/markdown; charset=utf-8",
+      "Cache-Control": "public, max-age=300",
+    });
+  });
+
+  app.get("/llms-full.txt", async (c) => {
+    const publicProjects = await storage.listPublicDiscoveryProjects();
+    return c.text(renderLlmsFullTxt(publicBaseUrl, publicProjects), 200, {
       "Content-Type": "text/markdown; charset=utf-8",
       "Cache-Control": "public, max-age=300",
     });

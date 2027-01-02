@@ -175,6 +175,7 @@ function renderShell(activePath: string, contentHtml: string): string {
         <a class="nav-ext" href="/mcp" target="_blank"><span>/mcp</span><span>↗</span></a>
         <a class="nav-ext" href="/setup.md" target="_blank"><span>/setup.md</span><span>↗</span></a>
         <a class="nav-ext" href="/llms.txt" target="_blank"><span>/llms.txt</span><span>↗</span></a>
+        <a class="nav-ext" href="/llms-full.txt" target="_blank"><span>/llms-full.txt</span><span>↗</span></a>
 
         <div class="sidebar-footer">
           ${
