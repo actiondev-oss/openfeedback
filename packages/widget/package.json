@@ -1,13 +1,28 @@
 {
   "name": "@openfeedback/widget",
   "version": "0.1.0",
+  "description": "Zero-dependency Shadow DOM contextual feedback Web Component and headless ForensicRingBuffer capture",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/actiondev-oss/openfeedback.git",
+    "directory": "packages/widget"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "files": ["dist"],
+  "publishConfig": {
+    "access": "public"
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./headless": {
+      "types": "./dist/forensics.d.ts",
+      "import": "./dist/forensics.js"
     }
   },
   "scripts": {

@@ -1,9 +1,20 @@
 {
   "name": "@openfeedback/db",
   "version": "0.1.0",
+  "description": "Multi-tenant Drizzle ORM schema and SQL migrations for OpenFeedback (SQLite / Cloudflare D1)",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/actiondev-oss/openfeedback.git",
+    "directory": "packages/db"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
+  "files": ["dist", "drizzle"],
+  "publishConfig": {
+    "access": "public"
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
