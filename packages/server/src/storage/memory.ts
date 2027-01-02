@@ -10,7 +10,14 @@ import type {
 } from "@openfeedback/mcp-schema";
 import { sanitizeUrlPath, scrubPii } from "../privacy/pii-scrubber.js";
 import { scanPromptInjection } from "../security/prompt-firewall.js";
+import {
+  classifySensitivity,
+  generateBlindProtocol,
+  maxSensitivity,
+  verifyClaimSecretHash,
+} from "../security/sensitivity-classifier.js";
 import type {
+  BlindProtocolStatusResult,
   ListClustersFilter,
   MetricsOverview,
   MetricsTimeseriesPoint,
@@ -64,6 +71,7 @@ export class MemoryStorageAdapter implements StorageAdapter {
   private clusterResolvedAt = new Map<string, string>();
   private fingerprintIndex = new Map<string, string>();
   private items: StoredFeedbackItem[] = [];
+  private protocolIndex = new Map<string, { itemId: string; claimSecretHash: string }>();
   private tenants = new Map<string, TenantRecord>();
   private projects = new Map<string, ProjectRecord>();
   private widgetKeyIndex = new Map<string, string>();
@@ -84,39 +92,59 @@ export class MemoryStorageAdapter implements StorageAdapter {
     const scrubbedSummary = scrubPii(input.summary);
     const firewall = scanPromptInjection(scrubbedSummary.text);
     const safeSummary = firewall.safeText;
+    const identityMode = input.identityMode ?? "anonymous";
+    const { sensitivity } = classifySensitivity(safeSummary, input.sensitivity);
+    const isAnonymous = identityMode === "anonymous";
+    const isPseudonymous = identityMode === "pseudonymous";
+
     const routeOrFeature =
       input.routeOrFeature ||
       sanitizeUrlPath(input.domAnchor?.urlPath) ||
       "general";
 
-    const domAnchor = input.domAnchor
-      ? {
-          ...input.domAnchor,
-          urlPath: sanitizeUrlPath(input.domAnchor.urlPath),
-          textExcerpt: input.domAnchor.textExcerpt
-            ? scrubPii(input.domAnchor.textExcerpt).text
-            : undefined,
-        }
-      : undefined;
+    const domAnchor =
+      !isAnonymous && input.domAnchor
+        ? {
+            ...input.domAnchor,
+            urlPath: sanitizeUrlPath(input.domAnchor.urlPath),
+            textExcerpt: input.domAnchor.textExcerpt
+              ? scrubPii(input.domAnchor.textExcerpt).text
+              : undefined,
+          }
+        : undefined;
 
     const consoleErrors = input.consoleErrors?.map((err) => ({
       ...err,
       message: scrubPii(err.message).text,
     }));
 
-    const networkTraces = input.networkTraces?.map((trace) => ({
-      ...trace,
-      urlPath: sanitizeUrlPath(trace.urlPath) ?? "/",
-    }));
+    const networkTraces = !isAnonymous
+      ? input.networkTraces?.map((trace) => ({
+          ...trace,
+          urlPath: sanitizeUrlPath(trace.urlPath) ?? "/",
+        }))
+      : undefined;
 
-    const breadcrumbs = input.breadcrumbs?.map((crumb) => ({
-      ...crumb,
-      route: sanitizeUrlPath(crumb.route),
-    }));
+    const breadcrumbs = !isAnonymous
+      ? input.breadcrumbs?.map((crumb) => ({
+          ...crumb,
+          route: sanitizeUrlPath(crumb.route),
+        }))
+      : undefined;
+
+    const effectiveOptIn = isAnonymous ? false : input.optInFollowup;
+    const effectiveFollowupChannel = isAnonymous ? "none" : input.followupChannel;
+    const effectiveUserRefHash = identityMode === "identified" ? input.userRefHash : undefined;
+    const reporterDisplayName =
+      identityMode === "identified" && input.reporter?.displayName
+        ? scrubPii(input.reporter.displayName).text.slice(0, 120)
+        : undefined;
+
+    const blind = isPseudonymous ? generateBlindProtocol() : null;
 
     const fingerprint = buildFingerprint(
       scope,
-      routeOrFeature,
+      sensitivity === "restricted_compliance" ? `compliance::${routeOrFeature}` : routeOrFeature,
       input.category,
       domAnchor?.cssSelector
     );
@@ -143,9 +171,10 @@ export class MemoryStorageAdapter implements StorageAdapter {
       cluster = {
         ...existing,
         severity: upgradedSeverity,
+        sensitivity: maxSensitivity(existing.sensitivity, sensitivity),
         reportCount: existing.reportCount + 1,
         channels,
-        optInCount: existing.optInCount + (input.optInFollowup ? 1 : 0),
+        optInCount: existing.optInCount + (effectiveOptIn ? 1 : 0),
         lastSeenAt: nowIso,
       };
       this.clusters.set(clusterId, cluster);
@@ -160,10 +189,11 @@ export class MemoryStorageAdapter implements StorageAdapter {
         routeOrFeature,
         category: input.category,
         severity: input.severity,
+        sensitivity,
         status: "open",
         reportCount: 1,
         channels: [input.channel],
-        optInCount: input.optInFollowup ? 1 : 0,
+        optInCount: effectiveOptIn ? 1 : 0,
         firstSeenAt: nowIso,
         lastSeenAt: nowIso,
       };
@@ -187,17 +217,32 @@ export class MemoryStorageAdapter implements StorageAdapter {
       consoleErrors,
       networkTraces,
       breadcrumbs,
-      userRefHash: input.userRefHash,
-      optInFollowup: input.optInFollowup,
-      followupChannel: input.followupChannel,
+      userRefHash: effectiveUserRefHash,
+      optInFollowup: effectiveOptIn,
+      followupChannel: effectiveFollowupChannel,
       piiRedactedCount: scrubbedSummary.redactedCount,
       injectionRiskScore: firewall.riskScore,
       quarantined: firewall.quarantined,
       matchedSecurityRules: firewall.matchedRules,
+      identityMode,
+      sensitivity,
+      protocolCode: blind?.protocolCode,
+      reporterDisplayName,
     };
 
     this.items.push(item);
-    return { item, cluster };
+    if (blind) {
+      this.protocolIndex.set(blind.protocolCode, {
+        itemId: item.id,
+        claimSecretHash: blind.claimSecretHash,
+      });
+    }
+    return {
+      item,
+      cluster,
+      protocolCode: blind?.protocolCode,
+      claimSecret: blind?.claimSecret,
+    };
   }
 
   async listClusters(filter: ListClustersFilter): Promise<FrictionCluster[]> {
@@ -208,6 +253,7 @@ export class MemoryStorageAdapter implements StorageAdapter {
     return Array.from(this.clusters.values())
       .filter((c) => (!scope ? true : c.tenantId === scope.tenantId && c.projectId === scope.projectId))
       .filter((c) => (!filter.projectId ? true : c.projectId === filter.projectId))
+      .filter((c) => (filter.includeCompliance ? true : c.sensitivity !== "restricted_compliance"))
       .filter((c) => Date.parse(c.lastSeenAt) >= cutoff)
       .filter((c) => (!filter.status ? true : c.status === filter.status))
       .filter((c) => (!filter.severity ? true : c.severity === filter.severity))
@@ -218,14 +264,46 @@ export class MemoryStorageAdapter implements StorageAdapter {
       .slice(0, filter.limit);
   }
 
-  async getCluster(clusterId: string, scope?: TenantScope): Promise<FrictionCluster | null> {
+  async getCluster(
+    clusterId: string,
+    scope?: TenantScope,
+    includeCompliance = false
+  ): Promise<FrictionCluster | null> {
     this.pruneExpired();
     const c = this.clusters.get(clusterId);
     if (!c) return null;
+    if (!includeCompliance && c.sensitivity === "restricted_compliance") return null;
     if (scope && (c.tenantId !== scope.tenantId || c.projectId !== scope.projectId)) {
       return null;
     }
     return c;
+  }
+
+  async checkFeedbackStatus(
+    protocolCode: string,
+    claimSecret: string
+  ): Promise<BlindProtocolStatusResult> {
+    this.pruneExpired();
+    const entry = this.protocolIndex.get(protocolCode.trim().toUpperCase());
+    if (!entry) return { found: false };
+    if (!verifyClaimSecretHash(claimSecret, entry.claimSecretHash)) {
+      return { found: false };
+    }
+    const item = this.items.find((i) => i.id === entry.itemId);
+    if (!item) return { found: false };
+    const cluster = this.clusters.get(item.clusterId);
+    if (!cluster) return { found: false };
+
+    return {
+      found: true,
+      protocolCode: item.protocolCode,
+      status: cluster.status,
+      sensitivity: item.sensitivity,
+      identityMode: item.identityMode,
+      createdAt: item.createdAt,
+      lastUpdatedAt: cluster.lastSeenAt,
+      publicNotes: cluster.notes,
+    };
   }
 
   async getClusterItems(

@@ -2,8 +2,10 @@ import type {
   ClusterStatus,
   FeedbackSeverity,
   FrictionCluster,
+  IdentityMode,
   OnboardingChallengeRecord,
   ProjectRecord,
+  SensitivityLevel,
   StoredFeedbackItem,
   SubmitFeedbackInput,
   TenantRecord,
@@ -19,8 +21,20 @@ export interface ListClustersFilter {
   projectId?: string;
   status?: ClusterStatus;
   severity?: FeedbackSeverity;
+  includeCompliance?: boolean;
   limit: number;
   sinceDays: number;
+}
+
+export interface BlindProtocolStatusResult {
+  found: boolean;
+  protocolCode?: string;
+  status?: ClusterStatus;
+  sensitivity?: SensitivityLevel;
+  identityMode?: IdentityMode;
+  createdAt?: string;
+  lastUpdatedAt?: string;
+  publicNotes?: string;
 }
 
 export interface MetricsOverview {
@@ -62,9 +76,19 @@ export interface StorageAdapter {
   ): Promise<{
     item: StoredFeedbackItem;
     cluster: FrictionCluster;
+    protocolCode?: string;
+    claimSecret?: string;
   }>;
   listClusters(filter: ListClustersFilter): Promise<FrictionCluster[]>;
-  getCluster(clusterId: string, scope?: TenantScope): Promise<FrictionCluster | null>;
+  getCluster(
+    clusterId: string,
+    scope?: TenantScope,
+    includeCompliance?: boolean
+  ): Promise<FrictionCluster | null>;
+  checkFeedbackStatus(
+    protocolCode: string,
+    claimSecret: string
+  ): Promise<BlindProtocolStatusResult>;
   getClusterItems(
     clusterId: string,
     limit: number,

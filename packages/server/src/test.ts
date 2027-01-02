@@ -36,6 +36,7 @@ test("End-to-end bidirectional MCP flow (submit -> list -> context -> draft with
       domAnchor: { cssSelector: "#btn-checkout", urlPath: "/checkout?token=secret123" },
       optInFollowup: true,
       followupChannel: "whatsapp",
+      identityMode: "identified",
     }),
   });
   assert.equal(widgetRes.status, 201);
@@ -62,6 +63,7 @@ test("End-to-end bidirectional MCP flow (submit -> list -> context -> draft with
           domAnchor: { cssSelector: "#btn-checkout" },
           optInFollowup: true,
           followupChannel: "whatsapp",
+          identityMode: "identified",
         },
       },
     }),
@@ -286,6 +288,7 @@ test("Forensic telemetry (networkTraces + breadcrumbs + computedStyles) is scrub
       category: "bug",
       severity: "critical",
       routeOrFeature: "/checkout",
+      identityMode: "pseudonymous",
       domAnchor: {
         cssSelector: "#btn-pay",
         boundingBox: { x: 12, y: 640, width: 320, height: 44 },
@@ -489,6 +492,7 @@ test("RFC-0007: NodeSqliteStorageAdapter persists across restarts with auto-migr
         routeOrFeature: "/contato",
         optInFollowup: true,
         followupChannel: "email",
+        identityMode: "identified",
       },
       60,
       { tenantId: project.tenantId, projectId: project.id }
@@ -517,7 +521,11 @@ test("RFC-0007: NodeSqliteStorageAdapter persists across restarts with auto-migr
     assert.equal(series.reduce((sum, p) => sum + p.resolved, 0), 1);
     db2.close();
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+    } catch {
+      // Ignore transient Windows SQLite WAL lock during temp cleanup
+    }
   }
 });
 
@@ -631,6 +639,197 @@ test("RFC-0007: Dashboard Metrics API, Cluster Triage, Projects PATCH, and /widg
   const projPatchJson = (await projPatchRes.json()) as { project: { name: string; allowedOrigins: string[] } };
   assert.equal(projPatchJson.project.name, "Demo App Renamed");
   assert.equal(projPatchJson.project.allowedOrigins.length, 2);
+
+  storage.close();
+});
+
+test("RFC-0002: Consent-first MCP identity handoff, anonymous stripping, and compliance isolation", async () => {
+  const storage = new NodeSqliteStorageAdapter(":memory:");
+  const app = createOpenFeedbackApp({ storage });
+
+  // 1. Omitting identityMode via MCP triggers IDENTITY_CONSENT_REQUIRED handoff
+  const askConsent = await app.request("/mcp", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 201,
+      method: "tools/call",
+      params: {
+        name: "submit_feedback",
+        arguments: {
+          summary: "Quero denunciar um caso grave de assédio moral no setor comercial.",
+          category: "ux_friction",
+          severity: "high",
+        },
+      },
+    }),
+  });
+  const askJson = (await askConsent.json()) as {
+    result: {
+      structuredContent: {
+        accepted: boolean;
+        detectedSensitivity: string;
+        handoff: { state: string; step: string };
+      };
+    };
+  };
+  assert.equal(askJson.result.structuredContent.accepted, false);
+  assert.equal(askJson.result.structuredContent.detectedSensitivity, "restricted_compliance");
+  assert.equal(askJson.result.structuredContent.handoff.state, "NEEDS_HUMAN_ACTION");
+  assert.equal(askJson.result.structuredContent.handoff.step, "IDENTITY_CONSENT_REQUIRED");
+
+  // 2. Trying identified on restricted_compliance without confirmIdentityOnSensitive triggers guardrail
+  const confirmSensitive = await app.request("/mcp", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 202,
+      method: "tools/call",
+      params: {
+        name: "submit_feedback",
+        arguments: {
+          summary: "Quero denunciar um caso grave de assédio moral no setor comercial.",
+          identityMode: "identified",
+          reporter: { displayName: "Maria Silva" },
+        },
+      },
+    }),
+  });
+  const confirmJson = (await confirmSensitive.json()) as {
+    result: { structuredContent: { accepted: boolean; handoff: { step: string } } };
+  };
+  assert.equal(confirmJson.result.structuredContent.accepted, false);
+  assert.equal(confirmJson.result.structuredContent.handoff.step, "SENSITIVE_IDENTITY_CONFIRMATION");
+
+  // 3. Submitting as anonymous strips reporter/DOM/traces and isolates cluster from list_friction_clusters
+  const anonRes = await app.request("/mcp", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 203,
+      method: "tools/call",
+      params: {
+        name: "submit_feedback",
+        arguments: {
+          summary: "Quero denunciar um caso grave de assédio moral no setor comercial.",
+          identityMode: "anonymous",
+          reporter: { displayName: "Should Be Stripped" },
+          optInFollowup: true,
+          domAnchor: { cssSelector: "#secret-dom" },
+        },
+      },
+    }),
+  });
+  const anonJson = (await anonRes.json()) as {
+    result: {
+      structuredContent: {
+        accepted: boolean;
+        clusterId: string;
+        identityMode: string;
+        sensitivity: string;
+      };
+    };
+  };
+  assert.equal(anonJson.result.structuredContent.accepted, true);
+  assert.equal(anonJson.result.structuredContent.identityMode, "anonymous");
+  assert.equal(anonJson.result.structuredContent.sensitivity, "restricted_compliance");
+
+  // Compliance cluster must be hidden from standard list_friction_clusters!
+  const listRes = await app.request("/mcp", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 204,
+      method: "tools/call",
+      params: { name: "list_friction_clusters", arguments: { limit: 10 } },
+    }),
+  });
+  const listJson = (await listRes.json()) as {
+    result: { structuredContent: { totalClusters: number } };
+  };
+  assert.equal(listJson.result.structuredContent.totalClusters, 0);
+
+  // Verify items had reporter & DOM stripped
+  const items = await storage.getClusterItems(anonJson.result.structuredContent.clusterId, 5);
+  assert.equal(items.length, 1);
+  assert.equal(items[0].reporterDisplayName, undefined);
+  assert.equal(items[0].domAnchor, undefined);
+  assert.equal(items[0].optInFollowup, false);
+
+  storage.close();
+});
+
+test("RFC-0002: Pseudonymous blind protocol status check via MCP and REST", async () => {
+  const storage = new NodeSqliteStorageAdapter(":memory:");
+  const app = createOpenFeedbackApp({ storage });
+
+  // 1. Submit pseudonymous SAC report via REST
+  const res = await app.request("/v1/feedback", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      summary: "Solicito reembolso por cobrança indevida na fatura.",
+      category: "bug",
+      severity: "high",
+      identityMode: "pseudonymous",
+      reporter: { displayName: "Should Be Stripped" },
+    }),
+  });
+  assert.equal(res.status, 201);
+  const data = (await res.json()) as {
+    protocolCode: string;
+    claimSecret: string;
+    sensitivity: string;
+    identityMode: string;
+  };
+  assert.match(data.protocolCode, /^OF-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+  assert.ok(data.claimSecret.startsWith("of_sec_"));
+  assert.equal(data.sensitivity, "sac_operational");
+  assert.equal(data.identityMode, "pseudonymous");
+
+  // 2. Wrong claimSecret returns 404 (no existence oracle)
+  const badStatus = await app.request("/v1/feedback/status", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ protocolCode: data.protocolCode, claimSecret: "of_sec_wrong_secret_12345" }),
+  });
+  assert.equal(badStatus.status, 404);
+
+  // 3. Valid protocolCode + claimSecret works via REST
+  const okStatus = await app.request("/v1/feedback/status", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ protocolCode: data.protocolCode, claimSecret: data.claimSecret }),
+  });
+  assert.equal(okStatus.status, 200);
+  const okJson = (await okStatus.json()) as { found: boolean; status: string; sensitivity: string };
+  assert.equal(okJson.found, true);
+  assert.equal(okJson.status, "open");
+  assert.equal(okJson.sensitivity, "sac_operational");
+
+  // 4. Valid protocolCode + claimSecret also works via MCP check_feedback_status
+  const mcpStatus = await app.request("/mcp", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 205,
+      method: "tools/call",
+      params: {
+        name: "check_feedback_status",
+        arguments: { protocolCode: data.protocolCode, claimSecret: data.claimSecret },
+      },
+    }),
+  });
+  const mcpJson = (await mcpStatus.json()) as {
+    result: { structuredContent: { found: boolean; protocolCode: string } };
+  };
+  assert.equal(mcpJson.result.structuredContent.found, true);
+  assert.equal(mcpJson.result.structuredContent.protocolCode, data.protocolCode);
 
   storage.close();
 });
