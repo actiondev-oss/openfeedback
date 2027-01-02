@@ -27,6 +27,15 @@ import {
   OAuthRegisterSchema,
   OAuthTokenSchema,
 } from "./auth/oauth21.js";
+import {
+  buildMcpServerCard,
+  renderLlmsTxt,
+  renderMcpCardHtml,
+  renderPublicProjectPageHtml,
+  renderRobotsTxt,
+  renderSitemapXml,
+  submitIndexNow,
+} from "./discovery/index.js";
 import { ConsoleEmailAdapter, type EmailAdapter } from "./email/adapter.js";
 import { handleMcpRequest, type JsonRpcRequest } from "./mcp/handler.js";
 import { handleOnboardingMcpRequest } from "./mcp/onboarding-handler.js";
@@ -52,6 +61,7 @@ export interface OpenFeedbackAppConfig {
   hashPepper?: string;
   widgetJsContent?: string;
   appAssets?: EmbeddedAppAssets;
+  fetchFn?: typeof fetch;
 }
 
 const AuthSetupBodySchema = z.object({
@@ -82,6 +92,12 @@ const PatchClusterBodySchema = z.object({
 const PatchProjectBodySchema = z.object({
   name: z.string().min(1).max(120).optional(),
   allowedOrigins: z.array(z.string().min(1).max(255)).max(50).optional(),
+  publicSlug: z.string().min(2).max(64).nullable().optional(),
+  publicDiscoveryEnabled: z.boolean().optional(),
+  publicIntakeMcpEnabled: z.boolean().optional(),
+  publicDescription: z.string().max(600).nullable().optional(),
+  websiteUrl: z.string().url().max(300).nullable().optional(),
+  indexNowEnabled: z.boolean().optional(),
 });
 
 export function createOpenFeedbackApp(config: OpenFeedbackAppConfig = {}) {
@@ -173,6 +189,123 @@ export function createOpenFeedbackApp(config: OpenFeedbackAppConfig = {}) {
       retentionDays,
     })
   );
+
+  // RFC-0007 Agent Discovery Stack (MCP Server Card, llms.txt, robots.txt, sitemap.xml, /f/:slug, IndexNow)
+  app.get("/.well-known/mcp/server-card.json", async (c) => {
+    const publicProjects = await storage.listPublicDiscoveryProjects();
+    return c.json(buildMcpServerCard(publicBaseUrl, publicProjects), 200);
+  });
+
+  app.get("/mcp", async (c) => {
+    const accept = (c.req.header("Accept") ?? "").toLowerCase();
+    if (accept.includes("text/event-stream")) {
+      c.header("Allow", "POST, GET, OPTIONS");
+      return c.json(
+        {
+          error: "method_not_allowed",
+          message:
+            "This stateless Streamable HTTP MCP server does not open server-initiated SSE streams on GET /mcp. Send JSON-RPC 2.0 requests via POST /mcp.",
+        },
+        405
+      );
+    }
+    const publicProjects = await storage.listPublicDiscoveryProjects();
+    if (accept.includes("text/html")) {
+      return c.html(renderMcpCardHtml(publicBaseUrl, publicProjects), 200);
+    }
+    return c.json(buildMcpServerCard(publicBaseUrl, publicProjects), 200);
+  });
+
+  app.get("/llms.txt", async (c) => {
+    const publicProjects = await storage.listPublicDiscoveryProjects();
+    return c.text(renderLlmsTxt(publicBaseUrl, publicProjects), 200, {
+      "Content-Type": "text/markdown; charset=utf-8",
+      "Cache-Control": "public, max-age=300",
+    });
+  });
+
+  app.get("/robots.txt", async (c) => {
+    const publicProjects = await storage.listPublicDiscoveryProjects();
+    return c.text(renderRobotsTxt(publicBaseUrl, publicProjects.length > 0), 200, {
+      "Content-Type": "text/plain; charset=utf-8",
+      "Cache-Control": "public, max-age=300",
+    });
+  });
+
+  app.get("/sitemap.xml", async (c) => {
+    const publicProjects = await storage.listPublicDiscoveryProjects();
+    if (!publicProjects.length) {
+      return c.text("Not found", 404);
+    }
+    return c.text(renderSitemapXml(publicBaseUrl, publicProjects), 200, {
+      "Content-Type": "application/xml; charset=utf-8",
+      "Cache-Control": "public, max-age=300",
+    });
+  });
+
+  app.get("/f/:slug", async (c) => {
+    const slug = c.req.param("slug");
+    const project = await storage.getProjectByPublicSlug(slug);
+    if (!project) return c.text("Channel not found", 404);
+    return c.html(renderPublicProjectPageHtml(publicBaseUrl, project), 200);
+  });
+
+  // Public Intake MCP Endpoint (strictly limited to submit_feedback + check_feedback_status)
+  app.post("/mcp/public", async (c) => {
+    const slug = c.req.query("slug");
+    const publicProjects = await storage.listPublicDiscoveryProjects();
+    const targetProject = slug
+      ? publicProjects.find(
+          (p) => p.publicSlug?.toLowerCase() === slug.toLowerCase() && p.publicIntakeMcpEnabled
+        )
+      : publicProjects.find((p) => p.publicIntakeMcpEnabled);
+
+    if (!targetProject) {
+      return c.json(
+        {
+          jsonrpc: "2.0",
+          id: null,
+          error: {
+            code: -32001,
+            message: "Public intake MCP is not enabled for this channel.",
+          },
+        },
+        403
+      );
+    }
+
+    let payload: JsonRpcRequest;
+    try {
+      payload = (await c.req.json()) as JsonRpcRequest;
+    } catch {
+      return c.json(
+        { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } },
+        400
+      );
+    }
+
+    const response = await handleMcpRequest(payload, {
+      storage,
+      retentionDays,
+      mode: "public_intake",
+      scope: { tenantId: targetProject.tenantId, projectId: targetProject.id },
+    });
+    return c.json(response, 200);
+  });
+
+  // Auto-IndexNow.org verification key file (GET /<32-hex-key>.txt)
+  app.get("/:keyFile", async (c, next) => {
+    const keyFile = c.req.param("keyFile");
+    if (/^[a-f0-9]{32}\.txt$/i.test(keyFile)) {
+      const key = keyFile.slice(0, -4);
+      const project = await storage.getProjectByIndexNowKey(key);
+      if (project) {
+        return c.text(key, 200, { "Content-Type": "text/plain; charset=utf-8" });
+      }
+      return c.text("Not found", 404);
+    }
+    return next();
+  });
 
   // RFC 9728 OAuth 2.1 Protected Resource Metadata
   app.get("/.well-known/oauth-protected-resource", (c) =>
@@ -627,6 +760,42 @@ export function createOpenFeedbackApp(config: OpenFeedbackAppConfig = {}) {
         400
       );
     }
+  });
+
+  app.post("/v1/projects/:id/indexnow/ping", async (c) => {
+    const denied = await checkAdminAuth(c);
+    if (denied) return denied;
+    const id = c.req.param("id");
+    const project = await storage.getProjectById(id);
+    if (!project) return c.json({ error: "Project not found" }, 404);
+
+    // 6-hour anti-spam cooldown unless explicitly forced
+    const force = c.req.query("force") === "true";
+    if (!force && project.indexNowLastSubmittedAt) {
+      const elapsedMs = Date.now() - Date.parse(project.indexNowLastSubmittedAt);
+      const cooldownMs = 6 * 60 * 60 * 1000;
+      if (elapsedMs >= 0 && elapsedMs < cooldownMs) {
+        return c.json(
+          {
+            submitted: false,
+            cooldownActive: true,
+            retryAfterSeconds: Math.ceil((cooldownMs - elapsedMs) / 1000),
+            lastSubmittedAt: project.indexNowLastSubmittedAt,
+          },
+          429
+        );
+      }
+    }
+
+    const result = await submitIndexNow({
+      publicBaseUrl,
+      project,
+      fetchFn: config.fetchFn,
+    });
+    if (result.submitted) {
+      await storage.markIndexNowSubmitted(project.id, new Date().toISOString());
+    }
+    return c.json(result, result.submitted ? 200 : 400);
   });
 
   // Operational Bidirectional MCP Stateless Streamable HTTP Endpoint

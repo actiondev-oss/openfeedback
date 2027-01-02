@@ -16,6 +16,7 @@ import type {
   TenantRecord,
 } from "@openfeedback/mcp-schema";
 import type { HumanSessionRecord, HumanUserRecord } from "../auth/human-auth.js";
+import { generateIndexNowKey } from "../discovery/index.js";
 import { sanitizeUrlPath, scrubPii } from "../privacy/pii-scrubber.js";
 import { scanPromptInjection } from "../security/prompt-firewall.js";
 import {
@@ -30,6 +31,7 @@ import type {
   MetricsOverview,
   MetricsTimeseriesPoint,
   ProjectSummary,
+  ProjectUpdatePatch,
   StorageAdapter,
   TenantScope,
 } from "./types.js";
@@ -234,6 +236,14 @@ export class NodeSqliteStorageAdapter implements StorageAdapter {
     this.ensureColumn("feedback_items", "protocol_code", "TEXT");
     this.ensureColumn("feedback_items", "claim_secret_hash", "TEXT");
     this.ensureColumn("feedback_items", "reporter_display_name", "TEXT");
+    this.ensureColumn("projects", "public_slug", "TEXT");
+    this.ensureColumn("projects", "public_discovery_enabled", "INTEGER NOT NULL DEFAULT 0");
+    this.ensureColumn("projects", "public_intake_mcp_enabled", "INTEGER NOT NULL DEFAULT 0");
+    this.ensureColumn("projects", "public_description", "TEXT");
+    this.ensureColumn("projects", "website_url", "TEXT");
+    this.ensureColumn("projects", "indexnow_enabled", "INTEGER NOT NULL DEFAULT 0");
+    this.ensureColumn("projects", "indexnow_key", "TEXT");
+    this.ensureColumn("projects", "indexnow_last_submitted_at", "TEXT");
   }
 
   private ensureColumn(table: string, column: string, definition: string): void {
@@ -871,6 +881,16 @@ export class NodeSqliteStorageAdapter implements StorageAdapter {
       allowedOrigins: parseJson<string[]>(r.allowed_origins_json as string | null, []),
       publicWidgetKey: String(r.public_widget_key),
       createdAt: String(r.created_at),
+      publicSlug: r.public_slug ? String(r.public_slug) : undefined,
+      publicDiscoveryEnabled: Boolean(r.public_discovery_enabled),
+      publicIntakeMcpEnabled: Boolean(r.public_intake_mcp_enabled),
+      publicDescription: r.public_description ? String(r.public_description) : undefined,
+      websiteUrl: r.website_url ? String(r.website_url) : undefined,
+      indexNowEnabled: Boolean(r.indexnow_enabled),
+      indexNowKey: r.indexnow_key ? String(r.indexnow_key) : undefined,
+      indexNowLastSubmittedAt: r.indexnow_last_submitted_at
+        ? String(r.indexnow_last_submitted_at)
+        : undefined,
     };
   }
 
@@ -1106,23 +1126,104 @@ export class NodeSqliteStorageAdapter implements StorageAdapter {
 
   async updateProject(
     projectId: string,
-    patch: { name?: string; allowedOrigins?: string[] }
+    patch: ProjectUpdatePatch
   ): Promise<ProjectRecord | null> {
     const existing = await this.getProjectById(projectId);
     if (!existing) return null;
 
     const nextName = patch.name?.trim() || existing.name;
     const nextOrigins = patch.allowedOrigins ?? existing.allowedOrigins;
+    const nextPublicSlug =
+      patch.publicSlug === undefined
+        ? existing.publicSlug
+        : patch.publicSlug === null || patch.publicSlug.trim() === ""
+          ? undefined
+          : slugify(patch.publicSlug);
+    const nextPublicDiscovery =
+      patch.publicDiscoveryEnabled ?? existing.publicDiscoveryEnabled ?? false;
+    const nextPublicIntake =
+      patch.publicIntakeMcpEnabled ?? existing.publicIntakeMcpEnabled ?? false;
+    const nextDescription =
+      patch.publicDescription === undefined
+        ? existing.publicDescription
+        : patch.publicDescription?.trim() || undefined;
+    const nextWebsiteUrl =
+      patch.websiteUrl === undefined
+        ? existing.websiteUrl
+        : patch.websiteUrl?.trim() || undefined;
+    const nextIndexNowEnabled = patch.indexNowEnabled ?? existing.indexNowEnabled ?? false;
+    const nextIndexNowKey =
+      nextIndexNowEnabled && !existing.indexNowKey
+        ? generateIndexNowKey()
+        : existing.indexNowKey;
 
     this.db
-      .prepare("UPDATE projects SET name = ?, allowed_origins_json = ? WHERE id = ?")
-      .run(nextName, JSON.stringify(nextOrigins), projectId);
+      .prepare(
+        `UPDATE projects
+         SET name = ?, allowed_origins_json = ?, public_slug = ?,
+             public_discovery_enabled = ?, public_intake_mcp_enabled = ?,
+             public_description = ?, website_url = ?,
+             indexnow_enabled = ?, indexnow_key = ?
+         WHERE id = ?`
+      )
+      .run(
+        nextName,
+        JSON.stringify(nextOrigins),
+        nextPublicSlug ?? null,
+        nextPublicDiscovery ? 1 : 0,
+        nextPublicIntake ? 1 : 0,
+        nextDescription ?? null,
+        nextWebsiteUrl ?? null,
+        nextIndexNowEnabled ? 1 : 0,
+        nextIndexNowKey ?? null,
+        projectId
+      );
 
     return {
       ...existing,
       name: nextName,
       allowedOrigins: nextOrigins,
+      publicSlug: nextPublicSlug,
+      publicDiscoveryEnabled: nextPublicDiscovery,
+      publicIntakeMcpEnabled: nextPublicIntake,
+      publicDescription: nextDescription,
+      websiteUrl: nextWebsiteUrl,
+      indexNowEnabled: nextIndexNowEnabled,
+      indexNowKey: nextIndexNowKey,
     };
+  }
+
+  async getProjectByPublicSlug(slug: string): Promise<ProjectRecord | null> {
+    const row = this.db
+      .prepare(
+        "SELECT * FROM projects WHERE public_discovery_enabled = 1 AND LOWER(public_slug) = LOWER(?) LIMIT 1"
+      )
+      .get(slug.trim()) as Record<string, unknown> | undefined;
+    return row ? this.mapProject(row) : null;
+  }
+
+  async getProjectByIndexNowKey(key: string): Promise<ProjectRecord | null> {
+    const row = this.db
+      .prepare(
+        "SELECT * FROM projects WHERE indexnow_enabled = 1 AND indexnow_key = ? LIMIT 1"
+      )
+      .get(key.trim()) as Record<string, unknown> | undefined;
+    return row ? this.mapProject(row) : null;
+  }
+
+  async listPublicDiscoveryProjects(): Promise<ProjectRecord[]> {
+    const rows = this.db
+      .prepare(
+        "SELECT * FROM projects WHERE public_discovery_enabled = 1 AND public_slug IS NOT NULL ORDER BY created_at DESC"
+      )
+      .all() as Array<Record<string, unknown>>;
+    return rows.map((r) => this.mapProject(r));
+  }
+
+  async markIndexNowSubmitted(projectId: string, submittedAtIso: string): Promise<void> {
+    this.db
+      .prepare("UPDATE projects SET indexnow_last_submitted_at = ? WHERE id = ?")
+      .run(submittedAtIso, projectId);
   }
 
   async countUsers(): Promise<number> {

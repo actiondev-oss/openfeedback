@@ -64,6 +64,17 @@ export interface MetricsTimeseriesPoint {
   quarantined: number;
 }
 
+export interface ProjectUpdatePatch {
+  name?: string;
+  allowedOrigins?: string[];
+  publicSlug?: string | null;
+  publicDiscoveryEnabled?: boolean;
+  publicIntakeMcpEnabled?: boolean;
+  publicDescription?: string | null;
+  websiteUrl?: string | null;
+  indexNowEnabled?: boolean;
+}
+
 export interface ProjectSummary extends ProjectRecord {
   feedbackCount: number;
   clusterCount: number;
@@ -134,8 +145,12 @@ export interface StorageAdapter {
   }): Promise<ProjectRecord>;
   updateProject(
     projectId: string,
-    patch: { name?: string; allowedOrigins?: string[] }
+    patch: ProjectUpdatePatch
   ): Promise<ProjectRecord | null>;
+  getProjectByPublicSlug(slug: string): Promise<ProjectRecord | null>;
+  getProjectByIndexNowKey(key: string): Promise<ProjectRecord | null>;
+  listPublicDiscoveryProjects(): Promise<ProjectRecord[]>;
+  markIndexNowSubmitted(projectId: string, submittedAtIso: string): Promise<void>;
 
   // Human Auth & Sessions (RFC-0006)
   countUsers(): Promise<number>;

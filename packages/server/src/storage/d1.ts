@@ -30,6 +30,7 @@ import type {
   MetricsOverview,
   MetricsTimeseriesPoint,
   ProjectSummary,
+  ProjectUpdatePatch,
   StorageAdapter,
   TenantScope,
 } from "./types.js";
@@ -864,7 +865,7 @@ export class D1DrizzleStorageAdapter implements StorageAdapter {
 
   async updateProject(
     projectId: string,
-    patch: { name?: string; allowedOrigins?: string[] }
+    patch: ProjectUpdatePatch
   ): Promise<ProjectRecord | null> {
     const existing = await this.getProjectById(projectId);
     if (!existing) return null;
@@ -883,6 +884,17 @@ export class D1DrizzleStorageAdapter implements StorageAdapter {
       allowedOrigins: nextOrigins,
     };
   }
+
+  async getProjectByPublicSlug(_slug: string): Promise<ProjectRecord | null> {
+    return null;
+  }
+  async getProjectByIndexNowKey(_key: string): Promise<ProjectRecord | null> {
+    return null;
+  }
+  async listPublicDiscoveryProjects(): Promise<ProjectRecord[]> {
+    return [];
+  }
+  async markIndexNowSubmitted(_projectId: string, _submittedAtIso: string): Promise<void> {}
 
   async countUsers(): Promise<number> {
     return 0;

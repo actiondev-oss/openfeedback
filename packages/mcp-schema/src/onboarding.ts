@@ -82,6 +82,14 @@ export interface ProjectRecord {
   allowedOrigins: string[];
   publicWidgetKey: string;
   createdAt: string;
+  publicSlug?: string;
+  publicDiscoveryEnabled?: boolean;
+  publicIntakeMcpEnabled?: boolean;
+  publicDescription?: string;
+  websiteUrl?: string;
+  indexNowEnabled?: boolean;
+  indexNowKey?: string;
+  indexNowLastSubmittedAt?: string;
 }
 
 export interface OnboardingChallengeRecord {
