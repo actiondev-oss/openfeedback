@@ -581,9 +581,10 @@ async function renderOnboarding(): Promise<void> {
   if (activeProj) onboardingProjectId = activeProj.id;
 
   const origin = window.location.origin;
+  const projectId = activeProj?.id ?? "prj_your_project_id";
   const widgetKey = activeProj?.publicWidgetKey ?? "of_pub_your_project_key";
 
-  const agentPrompt = `Read ${origin}/setup.md and set up OpenFeedback in this project using project key ${widgetKey}.`;
+  const agentPrompt = `Read ${origin}/setup.md and set up OpenFeedback in this project (projectId: ${projectId}, projectKey: ${widgetKey}). Skip email onboarding, embed the widget, configure MCP, send one test feedback event, and verify with check_setup_health.`;
 
   const widgetHtmlSnippet = `<script type="module" src="${origin}/widget.js"></script>\n<open-feedback\n  endpoint="${origin}/v1/feedback"\n  project-key="${widgetKey}"\n></open-feedback>`;
   const widgetPnpmSnippet = `pnpm add @openfeedback/widget\n\n// Optional headless forensic capture (custom UI / Mesh)\nimport { ForensicRingBuffer } from "@openfeedback/widget/headless";`;
