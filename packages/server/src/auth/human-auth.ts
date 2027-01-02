@@ -19,6 +19,25 @@ export interface HumanSessionRecord {
   createdAt: string;
 }
 
+export interface HumanActivationRecord {
+  id: string;
+  email: string;
+  orgName: string;
+  tenantId: string;
+  tokenHash: string;
+  expiresAt: string;
+  consumedAt?: string;
+  createdAt: string;
+}
+
+export const ACTIVATION_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+
+export function generateActivationToken(): { token: string; tokenHash: string } {
+  const token = `of_act_${randomBytes(24).toString("base64url")}`;
+  const tokenHash = hashSessionToken(token);
+  return { token, tokenHash };
+}
+
 export interface PublicHumanUser {
   id: string;
   email: string;

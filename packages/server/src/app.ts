@@ -29,6 +29,7 @@ import {
 } from "./auth/oauth21.js";
 import {
   buildMcpServerCard,
+  renderAgentSetupMd,
   renderLlmsTxt,
   renderMcpCardHtml,
   renderPublicProjectPageHtml,
@@ -76,6 +77,12 @@ const AuthSetupBodySchema = z.object({
 const AuthLoginBodySchema = z.object({
   email: z.string().email().max(254),
   password: z.string().min(1).max(128),
+});
+
+const AuthActivateBodySchema = z.object({
+  token: z.string().min(10).max(200),
+  name: z.string().min(2).max(120),
+  password: z.string().min(8).max(128),
 });
 
 const CreateProjectBodySchema = z.object({
@@ -190,7 +197,14 @@ export function createOpenFeedbackApp(config: OpenFeedbackAppConfig = {}) {
     })
   );
 
-  // RFC-0007 Agent Discovery Stack (MCP Server Card, llms.txt, robots.txt, sitemap.xml, /f/:slug, IndexNow)
+  // RFC-0007 Agent Discovery Stack (MCP Server Card, /setup.md, llms.txt, robots.txt, sitemap.xml, /f/:slug, IndexNow)
+  app.get("/setup.md", (c) =>
+    c.text(renderAgentSetupMd(publicBaseUrl), 200, {
+      "Content-Type": "text/markdown; charset=utf-8",
+      "Cache-Control": "public, max-age=300",
+    })
+  );
+
   app.get("/.well-known/mcp/server-card.json", async (c) => {
     const publicProjects = await storage.listPublicDiscoveryProjects();
     return c.json(buildMcpServerCard(publicBaseUrl, publicProjects), 200);
@@ -603,6 +617,60 @@ export function createOpenFeedbackApp(config: OpenFeedbackAppConfig = {}) {
     const user = await getSessionUser(c);
     if (!user) return c.json({ error: "Unauthorized" }, 401);
     return c.json({ user: toPublicUser(user) }, 200);
+  });
+
+  app.get("/v1/auth/activate/:token", async (c) => {
+    const token = c.req.param("token");
+    const rec = await storage.getHumanActivationByTokenHash(hashSessionToken(token));
+    if (!rec || rec.consumedAt || Date.parse(rec.expiresAt) <= Date.now()) {
+      return c.json({ valid: false, error: "Invalid or expired activation link" }, 404);
+    }
+    return c.json({ valid: true, email: rec.email, orgName: rec.orgName }, 200);
+  });
+
+  app.post("/v1/auth/activate", async (c) => {
+    try {
+      const parsed = AuthActivateBodySchema.parse(await c.req.json());
+      const rec = await storage.getHumanActivationByTokenHash(hashSessionToken(parsed.token));
+      if (!rec || rec.consumedAt || Date.parse(rec.expiresAt) <= Date.now()) {
+        return c.json({ error: "Invalid or expired activation token" }, 400);
+      }
+
+      const nowIso = new Date().toISOString();
+      let user = await storage.getUserByEmail(rec.email);
+      if (!user) {
+        user = {
+          id: `usr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
+          email: rec.email.toLowerCase().trim(),
+          name: parsed.name.trim(),
+          passwordHash: hashPassword(parsed.password),
+          tenantId: rec.tenantId,
+          role: "owner",
+          complianceClearance: true,
+          createdAt: nowIso,
+        };
+        await storage.createUser(user);
+      }
+
+      await storage.consumeHumanActivation(rec.id, nowIso);
+
+      const { token: sessToken, tokenHash } = generateSessionToken();
+      await storage.createSession({
+        id: `ses_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
+        userId: user.id,
+        tokenHash,
+        expiresAt: new Date(Date.now() + SESSION_TTL_MS).toISOString(),
+        createdAt: nowIso,
+      });
+
+      c.header("Set-Cookie", buildSessionCookie(sessToken, isHttps));
+      return c.json({ activated: true, user: toPublicUser(user) }, 201);
+    } catch (e) {
+      return c.json(
+        { error: "Invalid activation payload", details: e instanceof Error ? e.message : String(e) },
+        400
+      );
+    }
   });
 
   // Dashboard Metrics & Management API (RFC-0006)

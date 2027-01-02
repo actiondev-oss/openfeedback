@@ -4,6 +4,10 @@ import type {
   StartOnboardingInput,
   VerifyOnboardingInput,
 } from "@openfeedback/mcp-schema";
+import {
+  ACTIVATION_TTL_MS,
+  generateActivationToken,
+} from "../auth/human-auth.js";
 import type { EmailAdapter } from "../email/adapter.js";
 import type { StorageAdapter } from "../storage/types.js";
 
@@ -202,6 +206,7 @@ export class OnboardingService {
     publicWidgetKey?: string;
     widgetSnippet?: string;
     mcpEndpoint?: string;
+    panelActivationUrl?: string;
     handoff: AgentHandoffEnvelope;
   }> {
     const challenge = await this.cfg.storage.getOnboardingChallenge(input.challengeId);
@@ -320,13 +325,31 @@ export class OnboardingService {
       createdProjectId: project.id,
     });
 
-    return this.buildProvisionedResponse(tenant.id, project, challenge.locale);
+    const { token: activationToken, tokenHash: activationHash } = generateActivationToken();
+    await this.cfg.storage.createHumanActivation({
+      id: `act_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
+      email: challenge.email,
+      orgName: challenge.orgName,
+      tenantId: tenant.id,
+      tokenHash: activationHash,
+      expiresAt: new Date(Date.now() + ACTIVATION_TTL_MS).toISOString(),
+      createdAt: new Date().toISOString(),
+    });
+    const panelActivationUrl = `${this.cfg.webAppBaseUrl}/activate?token=${encodeURIComponent(activationToken)}`;
+
+    return this.buildProvisionedResponse(
+      tenant.id,
+      project,
+      challenge.locale,
+      panelActivationUrl
+    );
   }
 
   private buildProvisionedResponse(
     tenantId: string,
     project: { id: string; publicWidgetKey: string; allowedOrigins: string[] },
-    locale: "pt-BR" | "en-US"
+    locale: "pt-BR" | "en-US",
+    panelActivationUrl?: string
   ) {
     const widgetEndpoint = `${this.cfg.publicBaseUrl}/v1/feedback`;
     const widgetSnippet = `<open-feedback endpoint="${widgetEndpoint}" project-key="${project.publicWidgetKey}"></open-feedback>`;
@@ -340,6 +363,7 @@ export class OnboardingService {
       publicWidgetKey: project.publicWidgetKey,
       widgetSnippet,
       mcpEndpoint: `${this.cfg.publicBaseUrl}/mcp`,
+      ...(panelActivationUrl ? { panelActivationUrl } : {}),
       handoff: {
         state: "NEEDS_HUMAN_ACTION" as const,
         step: "OAUTH_CONSENT" as const,

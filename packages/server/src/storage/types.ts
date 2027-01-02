@@ -10,7 +10,11 @@ import type {
   SubmitFeedbackInput,
   TenantRecord,
 } from "@openfeedback/mcp-schema";
-import type { HumanSessionRecord, HumanUserRecord } from "../auth/human-auth.js";
+import type {
+  HumanActivationRecord,
+  HumanSessionRecord,
+  HumanUserRecord,
+} from "../auth/human-auth.js";
 
 export interface TenantScope {
   tenantId: string;
@@ -160,4 +164,7 @@ export interface StorageAdapter {
   createSession(session: HumanSessionRecord): Promise<void>;
   getSessionByTokenHash(tokenHash: string): Promise<HumanSessionRecord | null>;
   deleteSessionByTokenHash(tokenHash: string): Promise<void>;
+  createHumanActivation(record: HumanActivationRecord): Promise<void>;
+  getHumanActivationByTokenHash(tokenHash: string): Promise<HumanActivationRecord | null>;
+  consumeHumanActivation(id: string, consumedAtIso: string): Promise<void>;
 }
